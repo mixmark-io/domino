@@ -1498,3 +1498,11 @@ exports.supportsHtmlElementsInNoScriptTag = function() {
   const noscript = document.querySelector('noscript');
   noscript.outerHTML.should.equal('<noscript>For information <em>click</em> here.</noscript>');
 };
+
+exports.capsParserNestingDepthAt512 = function() {
+  // Verify that deeply nested tags don't overflow the stack
+  var depth = 10000;
+  var markup = '<div>'.repeat(depth) + 'hello' + '</div>'.repeat(depth);
+  var doc = domino.createDocument('<body>' + markup + '</body>');
+  doc.body.textContent.should.equal('hello');
+};
