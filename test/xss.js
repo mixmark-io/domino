@@ -28,8 +28,8 @@ let browser;
 let incognito;
 
 exports.before = async function() {
-  browser = await puppeteer.launch({headless:"new"});
-  incognito = await browser.createIncognitoBrowserContext();
+  browser = await puppeteer.launch({headless: true});
+  incognito = await browser.createBrowserContext();
 }
 
 exports.after = async function() {

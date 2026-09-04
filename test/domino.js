@@ -279,9 +279,10 @@ exports.jquery2_2 = function() {
   window.$.ajax({ url: 'test://', dataType: "test", timeout: 1, async: true });
 };
 
-exports.jquery3 = function() {
+exports.jquery4 = function() {
   var window = createWindow(html);
-  window.$ = require(__dirname + '/../node_modules/jquery/dist/jquery.js')(window);
+  window.FormData = function FormData() {};
+  window.$ = require('jquery/factory').jQueryFactory(window);
   window.$.should.be.ok();
   window.$('.foo').should.have.length(3);
   window.$.ajaxTransport("test", function() {
