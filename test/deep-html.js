@@ -22,11 +22,16 @@ function deepTree(doc, depth, tag) {
 }
 
 exports.deepHTML = {
+  // The parser stops nesting once 512 elements are open, like Chrome (see
+  // test/parser-depth.js), so the expected output is the flattened tree
+  // that Chrome builds from the same input.
   'parses and serializes the nested Angular SSR sanitizer input': function() {
     var input = '<div>'.repeat(8000) + 'x<div></div>'.repeat(8000) + '</div>'.repeat(8000);
+    var expected = '<div>'.repeat(511) + '<div></div>'.repeat(7488) +
+      '<div>' + 'x'.repeat(8000) + '</div>' + '<div></div>'.repeat(8000) + '</div>'.repeat(511);
     var template = domino.createDocument().createElement('template');
     template.innerHTML = input;
-    assert.strictEqual(template.innerHTML, input);
+    assert.strictEqual(template.innerHTML, expected);
     assert.strictEqual(template.content.firstChild.ownerDocument, template.content.ownerDocument);
   },
 
@@ -34,7 +39,9 @@ exports.deepHTML = {
     ['template', 'button'].forEach(function(tag) {
       var input = '<p><' + tag + '>' + '<div>'.repeat(8000) + 'text' +
         '</div>'.repeat(8000) + '</' + tag + '></p>';
-      assert.strictEqual(domino.createDocument(input).body.innerHTML, input);
+      var expected = '<p><' + tag + '>' + '<div>'.repeat(508) + '<div></div>'.repeat(7491) +
+        '<div>text</div>' + '</div>'.repeat(508) + '</' + tag + '></p>';
+      assert.strictEqual(domino.createDocument(input).body.innerHTML, expected);
     });
   },
 
