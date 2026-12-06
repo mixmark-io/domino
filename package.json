@@ -5,6 +5,9 @@
   "author": "Felix Gnass <fgnass@gmail.com>",
   "description": "Server-side DOM implementation based on Mozilla's dom.js",
   "main": "./lib",
+  "files": [
+    "lib"
+  ],
   "packageManager": "pnpm@10.31.0",
   "repository": {
     "type": "git",
