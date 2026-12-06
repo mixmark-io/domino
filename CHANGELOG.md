@@ -1,4 +1,33 @@
-# domino x.x.x (not yet released)
+# @mixmark-io/domino 2.3.0 (not yet released)
+* Merged upstream angular/domino up to da2ec44. This brings fixes for
+  escaping in serialization, parser performance (including memory
+  exhaustion with bare attributes on formatting elements, and deeply
+  nested HTML), selector parsing without backtracking, attribute
+  reflection, and `<!DOCTYPE` at the end of input.
+* API changes from upstream:
+  * `querySelector` returns `null` instead of `undefined` when nothing
+    matches.
+  * The native `DOMException` is used, and native `Event` and
+    `CustomEvent` when the runtime provides them. Domino now loads under
+    `node --disable-proto=throw`.
+  * `KeyboardEvent` is supported.
+  * `localName`, `prefix`, `DocumentType#name` and
+    `ProcessingInstruction#target` are readonly.
+  * `style.setProperty()` rejects malformed values, such as an
+    unterminated string or comment, and accepts quoted values that
+    contain `;`. Base64 `url()` values in styles are parsed correctly.
+* The HTML parser limits the depth of the tree it builds to 512, like
+  Chrome: deeper elements become siblings instead of nesting further (#6).
+* The npm package contains only `lib/` (#2, #3, #7).
+* The license now includes upstream's MIT notice for Google LLC alongside
+  the original BSD-2-Clause license.
+* Parsing is about 2-5% slower on typical documents. This is the cost of
+  upstream fixes to attribute handling, the stack of open elements and
+  the id index.
+* Tooling switched from Yarn to pnpm, like upstream.
+
+# @mixmark-io/domino 2.2.0 (6 Apr 2024)
+* First release of the Mixmark fork of angular/domino, used by Turndown.
 
 # domino 2.1.6 (16 Jul 2020)
 * Bumped version of lodash (#169)

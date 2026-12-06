@@ -1,4 +1,5 @@
 'use strict';
+var assert = require('assert');
 var domino = require('../lib');
 var fs = require('fs');
 var html = fs.readFileSync(__dirname + '/fixture/doc.html', 'utf8');
@@ -58,6 +59,13 @@ exports.closest = function() {
   var r8 = disconnected.closest(':not(div)');
   // This should not return DocumentFragment! Always should return an Element.
   (r8 === null).should.be.true();
+};
+
+exports.querySelector = function() {
+  var window = createWindow(html);
+  var d = window.document;
+  var nothing = d.querySelector('.foobar');
+  (nothing === null).should.be.true();
 };
 
 exports.querySelectorAll = function() {
@@ -120,6 +128,137 @@ exports.escapeQSA = function() {
   // ensure that selector parsing can handle escaped characters
   document.querySelectorAll('p\\22\\27p').should.have.length(0);
   document.querySelectorAll('\\50').should.have.length(1);
+};
+
+exports.escapeQSAHexRunLength = function() {
+  // A hexadecimal escape takes as many hex digits as it can, up to six; a
+  // seventh is a literal character, and one space after the run terminates it.
+  // Selector parsing must not be free to read the run any other way.
+  var document = domino.createDocument(
+    '<p id="A"></p><p id="Aa"></p><p id="foo"></p>'
+  );
+  document.querySelectorAll('#\\41').should.have.length(1);
+  document.querySelectorAll('#\\000041').should.have.length(1);
+  // six digits, then a seventh character that is also a hex digit
+  document.querySelectorAll('#\\000041a').should.have.length(1);
+  // a run shorter than six, terminated by a space or by a non-hex character
+  document.querySelectorAll('#\\41 a').should.have.length(1);
+  document.querySelectorAll('#A\\61').should.have.length(1);
+  document.querySelectorAll('[id=\\66oo]').should.have.length(1);
+  document.querySelectorAll('[id=\\66 oo]').should.have.length(1);
+  document.querySelectorAll('[id=\\000066oo]').should.have.length(1);
+  // the escape has to actually decode: `#\41` is `#A`, not `#a`
+  document.querySelectorAll('#\\61').should.have.length(0);
+};
+
+exports.selectorParsingIsNotExponential = function() {
+  // A selector must be parsed in time proportional to its length, whether or
+  // not it turns out to be valid. Both `escape` and `inside` used to admit
+  // several readings of the same input, so a selector that failed to parse
+  // cost 3^n (identifier escapes) or 2^n (attribute values) in the number of
+  // repeats -- a few dozen bytes were enough to wedge the process for hours.
+  var document = domino.createDocument('<p id="foo">bar');
+  var shapes = {
+    'identifier escape': function(n) { return '[data-' + 'aaa\\'.repeat(n) + ']'; },
+    'class escape': function(n) { return '.' + 'aaa\\'.repeat(n); },
+    'id escape': function(n) { return '#' + 'aaa\\'.repeat(n); },
+    'type escape': function(n) { return 'aaa\\'.repeat(n) + '!'; },
+    'reference escape': function(n) { return 'p /' + 'aaa\\'.repeat(n) + '/ p'; },
+    'value escape': function(n) { return '[a=' + '\\"'.repeat(n); },
+    'quoted value escape': function(n) { return '[a="' + '\\"'.repeat(n); },
+    'value nested group': function(n) { return '[a=' + '['.repeat(n); },
+    'nested group escape': function(n) { return '[a=' + '[\\]'.repeat(n); },
+    'argument escape': function(n) { return ':x(' + '\\)'.repeat(n); },
+    'argument nesting': function(n) { return ':x(' + '('.repeat(n); }
+  };
+  // Grow one repeat at a time rather than jumping straight to the largest
+  // size, checking the budget after every parse, including the final size.
+  var limit = 1024;
+  Object.keys(shapes).forEach(function(name) {
+    var make = shapes[name];
+    var started = Date.now();
+    for (var n = 1; n <= limit; n++) {
+      try {
+        document.querySelectorAll(make(n));
+      } catch (e) {
+        // Rejecting these is fine; taking exponential time to do it is not.
+      }
+      assert.ok(
+        Date.now() - started <= 4000,
+        name + ': exceeded 4s at ' + n + ' repeats'
+      );
+    }
+  });
+};
+
+exports.malformedSelectorsThrowSyntaxError = function() {
+  // An unbalanced bracket inside an attribute value used to be swallowed by
+  // the value rule, leaving a selector that matched nothing or that failed
+  // later as an internal TypeError. Browsers reject both of these up front.
+  var document = domino.createDocument('<p id="foo">bar');
+  ['[id=a[]', '[id==[]'].forEach(function(selector) {
+    (function() { document.querySelectorAll(selector); }).should.throw(SyntaxError);
+  });
+  // ... while a lone trailing backslash stays acceptable, as in browsers.
+  document.querySelectorAll('[id=foo\\]').should.have.length(0);
+  document.querySelectorAll('[id=a\\]').should.have.length(0);
+};
+
+exports.selectorWhitespaceIsNotQuadratic = function() {
+  // Whitespace in a selector used to be scanned once per position it occupied.
+  // Trimming the selector and looking for the case-insensitivity flag both ran
+  // a greedy whitespace quantifier against an end anchor with nothing anchoring
+  // the left side, so a run that did not sit at the very end of the string was
+  // re-scanned from each of its own positions. A quarter of a megabyte of
+  // spaces took half a minute; it now costs one pass.
+  var document = domino.createDocument('<p id="foo">bar');
+  var shapes = {
+    'descendant combinator': function(n) { return 'p' + ' '.repeat(n) + 'p'; },
+    'attribute value': function(n) { return '[id=' + ' '.repeat(n) + ']'; },
+    'quoted attribute value': function(n) { return '[id="' + ' '.repeat(n) + '"]'; },
+    'failed case-insensitivity flag search': function(n) { return '[id="' + ' '.repeat(n) + 'I"]'; },
+    'pseudo-class argument': function(n) { return ':x(' + ' '.repeat(n) + ')'; }
+  };
+  // Double the run, checking the budget after every parse, including the final size.
+  var limit = 131072;
+  Object.keys(shapes).forEach(function(name) {
+    var make = shapes[name];
+    var started = Date.now();
+    for (var n = 1024; n <= limit; n *= 2) {
+      try {
+        document.querySelectorAll(make(n));
+      } catch (e) {
+        // Rejecting these is fine; taking quadratic time to do it is not.
+      }
+      assert.ok(
+        Date.now() - started <= 1000,
+        name + ': exceeded 1s at ' + n + ' spaces'
+      );
+    }
+  });
+};
+
+exports.selectorCaseInsensitivityWhitespace = function() {
+  var document = domino.createDocument(
+    '<p id="match" data-label="f oo"></p><p data-label="f oo extra"></p>'
+  );
+  var expected = document.getElementById('match');
+  assert.strictEqual(document.querySelectorAll('[data-label="F OO"]').length, 0);
+
+  ['i', 'I'].forEach(function(flag) {
+    var started = Date.now();
+    for (var n = 1024; n <= 131072; n *= 2) {
+      // The flag is outside the quotes; stripping it must preserve value whitespace.
+      var selector = '[data-label="F OO"' + ' '.repeat(n) + flag + ']';
+      var matches = document.querySelectorAll(selector);
+      assert.strictEqual(matches.length, 1);
+      assert.strictEqual(matches[0], expected);
+      assert.ok(
+        Date.now() - started <= 1000,
+        'case-insensitivity flag ' + flag + ': exceeded 1s at ' + n + ' spaces'
+      );
+    }
+  });
 };
 
 exports.gh20 = function() {
@@ -259,6 +398,224 @@ exports.attributes2 = function() {
   div.removeAttribute('onclick');
   (div.attributes.onclick === undefined).should.be.true();
 };
+
+var indexNames = ['0', '1', '7', '42', '4294967294'];
+var otherNames = [
+  '00', '01', '-0', '+1', '-1', '1.0', '1.5', '1e2', '0x10',
+  '4294967295', '4294967296', '10000000000', 'nan', 'infinity'
+];
+
+function indexedKeys(object) {
+  return Object.getOwnPropertyNames(object).filter(function(name) {
+    return /^(0|[1-9][0-9]*)$/.test(name) && Number(name) < 0xFFFFFFFF;
+  });
+}
+
+function checkStorage(element) {
+  var names = element.getAttributeNames();
+  assert.ok(element._attrsByQName instanceof Map);
+  assert.strictEqual(element._attrsByQName.size, new Set(names).size);
+  assert.deepStrictEqual(indexedKeys(element._attrsByQName), []);
+  assert.deepStrictEqual(indexedKeys(element._attrsByLName), []);
+  var attrs = element.attributes;
+  assert.strictEqual(attrs, element.attributes);
+  assert.strictEqual(attrs.length, names.length);
+  assert.deepStrictEqual(indexedKeys(attrs), names.map(function(_, i) { return String(i); }));
+  names.forEach(function(name, i) {
+    assert.strictEqual(attrs[i], attrs.item(i));
+    assert.strictEqual(attrs[i].name, name);
+    assert.strictEqual(attrs[i].ownerElement, element);
+    assert.ok(element._attrsByQName.has(name));
+  });
+  assert.strictEqual(attrs[names.length], undefined);
+  assert.strictEqual(attrs.item(names.length), null);
+  assert.deepStrictEqual(Array.from(attrs), names.map(function(_, i) { return attrs[i]; }));
+}
+
+function parseElement(html) {
+  return domino.createDocument(html).body.firstChild;
+}
+
+exports.numericAttributes = {
+  'stores parsed numeric names without sparse property keys': function() {
+    var element = parseElement('<div 999="x" 2539="y" data-k="z"></div>');
+    checkStorage(element);
+    assert.strictEqual(element.getAttribute('999'), 'x');
+    assert.strictEqual(element.getAttribute('2539'), 'y');
+    assert.strictEqual(element.hasAttribute('2540'), false);
+    assert.strictEqual(element.attributes.getNamedItem('2539').value, 'y');
+    assert.strictEqual(element.outerHTML, '<div 999="x" 2539="y" data-k="z"></div>');
+  },
+
+  'distinguishes array indices from numeric-looking names': function() {
+    indexNames.concat(otherNames).forEach(function(name) {
+      var element = parseElement('<div title="keep" ' + name + '="value"></div>');
+      checkStorage(element);
+      var attr = element.getAttributeNode(name);
+      assert.strictEqual(attr.value, 'value');
+      assert.strictEqual(element.attributes.getNamedItem(name), attr);
+      if (indexNames.indexOf(name) !== -1) {
+        assert.strictEqual(element.attributes[name], element.attributes.item(Number(name)) || undefined);
+      } else {
+        assert.strictEqual(element.attributes[name], attr);
+      }
+    });
+  },
+
+  'keeps dense indices when attributes are added or updated after access': function() {
+    var element = parseElement('<div title="keep" 0="first"></div>');
+    var attrs = element.attributes;
+    element._setAttribute('1', 'second');
+    element._setAttribute('42', 'last');
+    element._setAttribute('0', 'updated');
+    element.id = 'reflected';
+    checkStorage(element);
+    assert.strictEqual(element.attributes, attrs);
+    assert.deepStrictEqual(element.getAttributeNames(), ['title', '0', '1', '42', 'id']);
+    assert.strictEqual(attrs[0].name, 'title');
+    assert.strictEqual(attrs.getNamedItem('0').value, 'updated');
+    assert.strictEqual(attrs.id.value, 'reflected');
+  },
+
+  'keeps DOM setter validation unchanged': function() {
+    var element = domino.createDocument().createElement('div');
+    assert.throws(function() { element.setAttribute('7', 'value'); }, {name: 'InvalidCharacterError'});
+    assert.throws(function() { element.setAttributeNS(null, '7', 'value'); }, {name: 'InvalidCharacterError'});
+    assert.throws(function() { element.toggleAttribute('7'); }, {name: 'InvalidCharacterError'});
+    checkStorage(element);
+  },
+
+  'preserves clone and import storage before and after attributes access': function() {
+    [false, true].forEach(function(materialized) {
+      var element = parseElement('<div title="keep" 0="first" 42="last"><i 7></i></div>');
+      if (materialized) { checkStorage(element); }
+      var target = domino.createDocument();
+      [element.cloneNode(true), target.importNode(element, true)].forEach(function(copy) {
+        assert.strictEqual(copy.outerHTML, element.outerHTML);
+        checkStorage(copy);
+        checkStorage(copy.firstChild);
+        assert.notStrictEqual(copy.getAttributeNode('0'), element.getAttributeNode('0'));
+        copy.getAttributeNode('0').value = 'changed';
+        assert.strictEqual(element.getAttribute('0'), 'first');
+      });
+    });
+  },
+
+  'transfers and replaces parsed Attr nodes on a live NamedNodeMap': function() {
+    ['setAttributeNode', 'setAttributeNodeNS'].forEach(function(method) {
+      var source = parseElement('<div 0="new"></div>');
+      var target = parseElement('<div title="keep" 0="old"></div>');
+      checkStorage(source);
+      checkStorage(target);
+      var attr = source.removeAttributeNode(source.getAttributeNode('0'));
+      var old = target[method](attr);
+      assert.strictEqual(old.value, 'old');
+      assert.strictEqual(old.ownerElement, null);
+      assert.strictEqual(attr.ownerElement, target);
+      assert.strictEqual(target.getAttribute('0'), 'new');
+      checkStorage(source);
+      checkStorage(target);
+    });
+  },
+
+  'retains namespace aliases until the last qualified-name match is removed': function() {
+    var element = domino.createDocument().createElement('div');
+    checkStorage(element);
+    ['urn:first', 'urn:second', 'urn:third'].forEach(function(ns, i) {
+      element.setAttributeNS(ns, 'p:name', String(i));
+    });
+    checkStorage(element);
+    assert.strictEqual(element.getAttribute('p:name'), '0');
+    element.removeAttributeNS('urn:second', 'name');
+    checkStorage(element);
+    element.removeAttribute('p:name');
+    assert.strictEqual(element.getAttribute('p:name'), '2');
+    assert.strictEqual(element.hasAttribute('p:name'), true);
+    checkStorage(element);
+    element.removeAttributeNode(element.getAttributeNode('p:name'));
+    assert.strictEqual(element.hasAttribute('p:name'), false);
+    checkStorage(element);
+  },
+
+  'preserves Map-method names and ordinary reflected attributes': function() {
+    var element = parseElement('<div get="a" set="b" has="c" delete="d" size="e"></div>');
+    checkStorage(element);
+    element.setAttribute('get', 'updated');
+    element.className = 'example';
+    assert.strictEqual(element.getAttribute('get'), 'updated');
+    assert.strictEqual(element.attributes.get.value, 'updated');
+    assert.strictEqual(element.toggleAttribute('hidden'), true);
+    assert.strictEqual(element.toggleAttribute('hidden'), false);
+    checkStorage(element);
+  },
+
+  'preserves numeric attributes in foreign content and templates': function() {
+    var doc = domino.createDocument('<svg 7="svg"><g 0="group"/></svg>' +
+      '<math 7="math"></math><template><i 7="template"></i></template>');
+    ['svg', 'g', 'math'].forEach(function(tag) { checkStorage(doc.querySelector(tag)); });
+    var child = doc.querySelector('template').content.firstChild;
+    assert.strictEqual(child.getAttribute('7'), 'template');
+    checkStorage(child);
+  },
+
+  'preserves attributes through small formatting reconstruction and reparsing': function() {
+    var input = '<p><b 7="value" title="keep">one<p>two';
+    var expected = '<p><b 7="value" title="keep">one</b></p>' +
+      '<p><b 7="value" title="keep">two</b></p>';
+    var doc = domino.createDocument(input);
+    assert.strictEqual(doc.body.innerHTML, expected);
+    Array.from(doc.querySelectorAll('b')).forEach(checkStorage);
+    doc.body.innerHTML = doc.body.innerHTML;
+    assert.strictEqual(doc.body.innerHTML, expected);
+    Array.from(doc.querySelectorAll('b')).forEach(checkStorage);
+    var template = doc.createElement('template');
+    template.innerHTML = input;
+    assert.strictEqual(template.innerHTML, expected);
+    Array.from(template.content.querySelectorAll('b')).forEach(checkStorage);
+  },
+
+  'preserves numeric names across incremental parser chunk boundaries': function() {
+    var input = '<div 42="first" 42="ignored" 0 title="keep"></div>';
+    for (var split = 0; split <= input.length; split++) {
+      var parser = domino.createIncrementalHTMLParser();
+      parser.write(input.slice(0, split));
+      parser.process();
+      parser.end(input.slice(split));
+      assert.strictEqual(parser.process(), false);
+      var element = parser.document().body.firstChild;
+      assert.strictEqual(element.outerHTML, '<div 42="first" 0="" title="keep"></div>');
+      checkStorage(element);
+    }
+  }
+};
+
+var removers = {
+  removeAttribute: function(element, name) { element.removeAttribute(name); },
+  removeAttributeNS: function(element, name) { element.removeAttributeNS(null, name); },
+  removeAttributeNode: function(element, name) { element.removeAttributeNode(element.getAttributeNode(name)); },
+  removeNamedItem: function(element, name) { element.attributes.removeNamedItem(name); },
+  removeNamedItemNS: function(element, name) { element.attributes.removeNamedItemNS(null, name); }
+};
+Object.keys(removers).forEach(function(method) {
+  exports.numericAttributes[method + ' releases names and keeps indices dense'] = function() {
+    [false, true].forEach(function(materialized) {
+      var element = parseElement('<div 0="first" title="keep" 1="second" 42="last"></div>');
+      if (materialized) { checkStorage(element); }
+      ['0', '42', '1', 'title'].forEach(function(name) {
+        var attr = element.getAttributeNode(name);
+        removers[method](element, name);
+        assert.strictEqual(attr.ownerElement, null);
+        assert.strictEqual(element.hasAttribute(name), false);
+        assert.strictEqual(element.getAttribute(name), null);
+        assert.strictEqual(element._attrsByQName.has(name), false);
+        checkStorage(element);
+      });
+      element._setAttribute('0', 'again');
+      checkStorage(element);
+      assert.strictEqual(element.getAttribute('0'), 'again');
+    });
+  };
+});
 
 // exports.jquery1_9 = function() {
 //   var window = createWindow(html);
@@ -488,7 +845,7 @@ exports.eqAttr = function() {
   var html = "<div id=a ==x><a=B></A=b></div>";
   var doc = domino.createDocument(html);
   var div = doc.querySelector('#a');
-  (div != null).should.be.true(); // jshint ignore:line
+  (div !== null).should.be.true(); // jshint ignore:line
   div.attributes.length.should.equal(2);
   div.attributes.item(1).name.should.equal('=');
   div.children.length.should.equal(1);
@@ -1049,6 +1406,53 @@ exports.gh90 = function() {
   input.hasAttributeNS('foo', 'checked').should.equal(false);
 };
 
+exports.inputValueHandling = function() {
+  var input = domino.createDocument('<input>').querySelector('input');
+
+  input.value = 'hello';
+  input.value.should.equal('hello');
+  input.outerHTML.should.equal('<input value="hello">');
+
+  input.value = null;
+  input.value.should.equal('');
+  input.outerHTML.should.equal('<input value="">');
+
+  input.value = undefined;
+  input.value.should.equal('undefined');
+  input.outerHTML.should.equal('<input value="undefined">');
+
+  input.value = NaN;
+  input.value.should.equal('NaN');
+  input.outerHTML.should.equal('<input value="NaN">');
+
+  var seeded = domino.createDocument('<input value="initial">')
+    .querySelector('input');
+
+  seeded.value.should.equal('initial');
+
+  seeded.value = 'changed';
+  seeded.value.should.equal('changed');
+  seeded.outerHTML.should.equal('<input value="changed">');
+
+  var clone = seeded.cloneNode(true);
+
+  clone.value.should.equal('changed');
+  clone.outerHTML.should.equal('<input value="changed">');
+
+  seeded.value = null;
+  seeded.value.should.equal('');
+  seeded.outerHTML.should.equal('<input value="">');
+
+  // Input type transitions (hidden <-> text)
+  var trInput = domino.createDocument('<input>').querySelector('input');
+  trInput.value = 'hello';
+  trInput.type = 'hidden';
+  trInput.value.should.equal('hello');
+
+  trInput.type = 'text';
+  trInput.value.should.equal('hello');
+};
+
 exports.gh98 = function() {
   var doc = '<a href="/"></a>';
   var document = domino.createDocument(doc);
@@ -1238,6 +1642,146 @@ exports.gh121 = function() {
   div.className = 'a ab';
   div.matches('.a').should.be.true();
   div.matches('[class~=a]').should.be.true();
+};
+
+function isolatedSelectorTest(test) {
+  return function() {
+    // Mocha's timer cannot interrupt a synchronous selector loop.
+    var script = '(' + test.toString() + ')(require("assert"), require(process.argv[1]))';
+    require('child_process').execFileSync(process.execPath, [
+      '-e', script, require.resolve('../lib')
+    ], {
+      timeout: 5000,
+      killSignal: 'SIGKILL',
+      stdio: 'pipe'
+    });
+  };
+}
+
+exports.emptyAttributeTokenSelectors = {
+  'empty tokens never match existing or missing attributes': isolatedSelectorTest(function(assert, domino) {
+    var attributeNames = ['itemprop', 'class', 'data-tokens'];
+    var attributeValues = [
+      null,
+      '',
+      ' ',
+      'name',
+      ' name',
+      'name ',
+      'name  description',
+      'name description',
+      '\t\n\f\r'
+    ];
+    var emptyTokens = ['""', "''", '"" i'];
+
+    attributeNames.forEach(function(attributeName) {
+      attributeValues.forEach(function(value) {
+        var document = domino.createDocument('<meta>');
+        var meta = document.head.firstChild;
+        if (value !== null) meta.setAttribute(attributeName, value);
+
+        emptyTokens.forEach(function(token) {
+          var selector = 'meta[' + attributeName + '~=' + token + ']';
+          var context = selector + ' with ' + attributeName + '=' + JSON.stringify(value);
+
+          [document, document.head].forEach(function(root) {
+            var queryContext = root.nodeName + ': ' + context;
+            assert.strictEqual(root.querySelectorAll(selector).length, 0, queryContext);
+            // Preserve Domino's existing no-match return value.
+            assert.strictEqual(root.querySelector(selector), null, queryContext);
+          });
+          assert.strictEqual(meta.matches(selector), false, context);
+          assert.strictEqual(meta.closest(selector), null, context);
+          assert.strictEqual(document.querySelector('meta'), meta, context);
+        });
+      });
+    });
+  }),
+
+  'nonempty tokens still match whole words': isolatedSelectorTest(function(assert, domino) {
+    var document = domino.createDocument('<meta itemprop="name description">');
+    var meta = document.head.firstChild;
+    var matchingSelectors = [
+      'meta[itemprop~=description]',
+      "meta[itemprop~='description']",
+      'meta[itemprop~="DESCRIPTION" i]',
+      'meta[itemprop~="\\64 escription"]'
+    ];
+
+    matchingSelectors.forEach(function(selector) {
+      var matches = document.querySelectorAll(selector);
+      assert.strictEqual(matches.length, 1, selector);
+      assert.strictEqual(matches[0], meta, selector);
+      assert.strictEqual(document.querySelector(selector), meta, selector);
+      assert.strictEqual(meta.matches(selector), true, selector);
+    });
+
+    ['missing', 'DESCRIPTION', 'desc'].forEach(function(token) {
+      var selector = 'meta[itemprop~="' + token + '"]';
+      assert.strictEqual(document.querySelectorAll(selector).length, 0, selector);
+      assert.strictEqual(meta.matches(selector), false, selector);
+    });
+  }),
+
+  'empty tokens work in selector lists and pseudo-classes': isolatedSelectorTest(function(assert, domino) {
+    var document = domino.createDocument('<meta itemprop="name description">');
+    var meta = document.head.firstChild;
+    var matchingSelectors = [
+      'meta:not([itemprop~=""])',
+      'meta[itemprop~=""], meta[itemprop~="description"]',
+      'meta[itemprop~="description"], meta[itemprop~=""]',
+      'meta:is([itemprop~=""], [itemprop~="description"])'
+    ];
+
+    matchingSelectors.forEach(function(selector) {
+      var matches = document.querySelectorAll(selector);
+      assert.strictEqual(matches.length, 1, selector);
+      assert.strictEqual(matches[0], meta, selector);
+      assert.strictEqual(document.querySelector(selector), meta, selector);
+      assert.strictEqual(meta.matches(selector), true, selector);
+    });
+    assert.strictEqual(meta.matches('meta:is([itemprop~=""])'), false);
+  }),
+
+  'empty tokens do not match detached nodes or fragments': isolatedSelectorTest(function(assert, domino) {
+    var document = domino.createDocument();
+    var fragment = document.createDocumentFragment();
+    var parent = document.createElement('div');
+    var child = document.createElement('span');
+    var emptySelector = '[itemprop~=""]';
+    var matchingSelector = '[itemprop~="description"]';
+
+    parent.setAttribute('itemprop', 'name description');
+    parent.appendChild(child);
+    assert.strictEqual(parent.matches(emptySelector), false);
+    assert.strictEqual(child.closest(emptySelector), null);
+
+    fragment.appendChild(parent);
+    assert.strictEqual(fragment.querySelectorAll(emptySelector).length, 0);
+    assert.strictEqual(fragment.querySelector(emptySelector), null);
+    assert.strictEqual(child.closest(emptySelector), null);
+
+    assert.strictEqual(fragment.querySelector(matchingSelector), parent);
+    assert.strictEqual(child.closest(matchingSelector), parent);
+  }),
+
+  'other attribute operators keep their empty-value behavior': isolatedSelectorTest(function(assert, domino) {
+    var document = domino.createDocument('<meta itemprop="">');
+    var meta = document.head.firstChild;
+
+    assert.strictEqual(meta.matches('[itemprop]'), true);
+    assert.strictEqual(meta.matches('[itemprop=""]'), true);
+    assert.strictEqual(meta.matches('[itemprop|=""]'), true);
+    assert.strictEqual(meta.matches('[itemprop~=""]'), false);
+
+    meta.setAttribute('itemprop', '-suffix');
+    assert.strictEqual(meta.matches('[itemprop|=""]'), true);
+    assert.strictEqual(meta.matches('[itemprop=""]'), false);
+
+    meta.removeAttribute('itemprop');
+    assert.strictEqual(meta.matches('[itemprop]'), false);
+    assert.strictEqual(meta.matches('[itemprop=""]'), false);
+  })
 };
 
 exports.gh127 = function() {
@@ -1497,4 +2041,832 @@ exports.supportsHtmlElementsInNoScriptTag = function() {
   const document = domino.createDocument('<body><noscript>For information <em>click</em> here.</noscript></body>');
   const noscript = document.querySelector('noscript');
   noscript.outerHTML.should.equal('<noscript>For information <em>click</em> here.</noscript>');
+};
+
+exports.worksWithBase64DataImages = function () {
+  var document = domino.createDocument("<div></div>");
+  var div = document.querySelector("div");
+  div.style.backgroundImage =
+    "url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII)";
+  div.outerHTML.should.equal(
+    '<div style="background-image: url(data:image/png;base64,' +
+      'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII);"></div>'
+  );
+};
+
+exports.processingInstructionClosingTagEscapedInNoscript = function () {
+  const document = domino.createDocument('<html><body></body></html>');
+  const noscript = document.createElement('noscript');
+  noscript.appendChild(document.createProcessingInstruction('x', '</noscript '));
+  const img = document.createElement('img');
+  img.setAttribute('src', 'x');
+  img.setAttribute('onerror', 'alert(1)');
+  noscript.appendChild(img);
+  document.body.appendChild(noscript);
+
+  const html = document.body.serialize();
+  html.should.equal(
+    '<noscript><?x &lt;/noscript ?><img src="x" onerror="alert(1)"></noscript>'
+  );
+  html.should.not.containEql('<?x </noscript');
+};
+
+exports.processingInstructionClosingTagEscapedForAllFallbackElements = function () {
+  const document = domino.createDocument('');
+  for (const tagName of ['noscript', 'iframe', 'noembed', 'noframes']) {
+    const fallback = document.createElement(tagName);
+    fallback.appendChild(document.createProcessingInstruction('x', '</' + tagName + '/'));
+    document.body.appendChild(fallback);
+
+    const html = document.body.serialize();
+    html.should.containEql('<?x &lt;/' + tagName + '/?>');
+    html.should.not.containEql('<?x </' + tagName);
+    document.body.removeChild(fallback);
+  }
+};
+
+exports.templateContentInFallbackElementsEscaped = function () {
+  const document = domino.createDocument('');
+  for (const tagName of ['noscript', 'iframe', 'noembed', 'noframes']) {
+    const fallback = document.createElement(tagName);
+    const template = document.createElement('template');
+    const xmp = document.createElement('xmp');
+    xmp.textContent = '</' + tagName + '><img src=x onerror=alert(1)>';
+    template.content.appendChild(xmp);
+    fallback.appendChild(template);
+    document.body.appendChild(fallback);
+
+    const html = document.body.serialize();
+    html.should.equal(
+      '<' + tagName + '><template><xmp>&lt;/' + tagName + '><img src=x onerror=alert(1)></xmp></template></' + tagName + '>'
+    );
+    document.body.removeChild(fallback);
+  }
+};
+
+exports.clonedTemplateContentMaintainsHostReference = function () {
+  const document = domino.createDocument('');
+  const fallback = document.createElement('noscript');
+  const template = document.createElement('template');
+  const xmp = document.createElement('xmp');
+  xmp.textContent = '</noscript><img src=x onerror=alert(1)>';
+  template.content.appendChild(xmp);
+
+  const clonedTemplate = template.cloneNode(true);
+  fallback.appendChild(clonedTemplate);
+  document.body.appendChild(fallback);
+
+  const html = document.body.serialize();
+  html.should.equal(
+    '<noscript><template><xmp>&lt;/noscript><img src=x onerror=alert(1)></xmp></template></noscript>'
+  );
+};
+
+exports.idIndexIsLazy = function() {
+  // The id -> element index is only built when something actually looks an
+  // element up by id.  Parsing, mutating and serializing a document must not
+  // build one: the fragment parser creates (and throws away) a private
+  // document for every innerHTML assignment, and indexing those is pure cost.
+  var doc = domino.createDocument('<div id="a"><p id="b">x</p></div>', true);
+  (doc._byId === null).should.be.true();
+
+  var div = doc.getElementsByTagName('div')[0];
+  div.innerHTML = '<span id="c"><b id="d">y</b></span>';
+  div.setAttribute('id', 'renamed');
+  doc.body.appendChild(doc.createElement('i')).setAttribute('id', 'e');
+  doc.body.serialize();
+  (doc._byId === null).should.be.true();
+
+  // ...and the index built on the first lookup reflects every one of those
+  // mutations.
+  doc.getElementById('c').tagName.should.equal('SPAN');
+  (doc._byId === null).should.be.false();
+  doc.getElementById('d').tagName.should.equal('B');
+  doc.getElementById('e').tagName.should.equal('I');
+  doc.getElementById('renamed').tagName.should.equal('DIV');
+  (doc.getElementById('a') === null).should.be.true();
+  (doc.getElementById('b') === null).should.be.true();
+};
+
+exports.idIndexBuiltLateMatchesIndexBuiltEarly = function() {
+  // Same mutations, two documents: one queried before the mutations (so the
+  // index is maintained incrementally) and one queried only afterwards (so the
+  // index is built in one pass).  They must agree.
+  function mutate(doc) {
+    var body = doc.body;
+    var a = doc.createElement('a'); a.setAttribute('id', 'x'); body.appendChild(a);
+    var b = doc.createElement('b'); b.setAttribute('id', 'x'); body.appendChild(b);
+    var c = doc.createElement('c'); c.setAttribute('id', 'y'); body.appendChild(c);
+    body.removeChild(a);
+    c.setAttribute('id', 'x');
+    var d = doc.createElement('d'); d.setAttribute('id', 'z'); body.appendChild(d);
+    d.removeAttribute('id');
+    body.insertBefore(a, b);
+    return body;
+  }
+  function report(doc) {
+    return ['x', 'y', 'z'].map(function(id) {
+      var el = doc.getElementById(id);
+      return id + '=' + (el ? el.tagName : 'null') +
+        '/' + doc._hasMultipleElementsWithId(id) +
+        '/' + doc.querySelectorAll('#' + id).length;
+    }).join(' ');
+  }
+  var early = domino.createDocument('', true);
+  early.getElementById('nothing-yet'); // force the index to exist up front
+  mutate(early);
+
+  var late = domino.createDocument('', true);
+  mutate(late);
+
+  report(late).should.equal(report(early));
+  report(late).should.equal('x=A/true/3 y=null/false/0 z=null/false/0');
+};
+
+exports.idIndexAfterLazyBuildTracksRemovals = function() {
+  // duplicateID, but with the first lookup deferred until after the elements
+  // are in place, so the whole MultiId bucket comes from the one-pass build.
+  var doc = domino.createDocument('<root></root>');
+  var root = doc.documentElement;
+  var kids = ['a', 'b', 'c', 'd'].map(function(name) {
+    var elt = doc.createElement(name);
+    elt.setAttribute('id', 'x');
+    return root.appendChild(elt);
+  });
+  // first lookup happens here, with all four already in the tree
+  assert.strictEqual(doc.getElementById('x'), kids[0]);
+  root.removeChild(kids[0]);
+  assert.strictEqual(doc.getElementById('x'), kids[1]);
+  root.removeChild(kids[2]);
+  assert.strictEqual(doc.getElementById('x'), kids[1]);
+  root.removeChild(kids[1]);
+  assert.strictEqual(doc.getElementById('x'), kids[3]);
+  root.removeChild(kids[3]);
+  assert.strictEqual(doc.getElementById('x'), null);
+};
+
+exports.idIndexReturnsFirstInDocumentOrder = function() {
+  // getFirst() compares document positions, so the bucket's internal key order
+  // must not matter: insert the duplicates back to front.
+  var doc = domino.createDocument('<root></root>');
+  var root = doc.documentElement;
+  var first = null;
+  for (var i = 0; i < 8; i++) {
+    var elt = doc.createElement('n' + i);
+    elt.setAttribute('id', 'x');
+    root.insertBefore(elt, root.firstChild);
+    first = elt;
+  }
+  assert.strictEqual(doc.getElementById('x'), first);
+  assert.strictEqual(doc.getElementById('x'), root.firstChild);
+  doc.querySelectorAll('#x').should.have.length(8);
+};
+
+exports.idIndexHandlesIdsThatLookLikeArrayIndexes = function() {
+  var doc = domino.createDocument('<div id="a"></div><div id="b"></div>', true);
+  var first = doc.getElementById('a');
+  first.setAttribute('id', '1023');
+  assert.strictEqual(doc.getElementById('1023'), first);
+  assert.strictEqual(doc.getElementById('a'), null);
+  assert.strictEqual(doc.getElementById('b'), doc.querySelectorAll('div')[1]);
+  doc.body.removeChild(first);
+  assert.strictEqual(doc.getElementById('1023'), null);
+};
+
+exports.idIndexCoercesLookupArguments = function() {
+  var values = [
+    42, 0, true, false, null, undefined, NaN,
+    new String('42'), ['42'],
+    { toString: function() { return '42'; } }
+  ];
+  [false, true].forEach(function(early) {
+    values.forEach(function(value) {
+      var doc = domino.createDocument('', true);
+      if (early) doc.getElementById('nothing-yet');
+      var element = doc.body.appendChild(doc.createElement('div'));
+      element.id = String(value);
+      assert.ok(doc.getElementById(value) === element,
+        'Expected lookup to coerce ' + String(value) + ' to a string');
+    });
+  });
+};
+
+exports.idIndexCoercesBeforeLazyBuild = function() {
+  var doc = domino.createDocument('<div id="original"></div>', true);
+  var element = doc.body.firstChild;
+  assert.throws(function() {
+    doc.getElementById(Object.create(null));
+  }, TypeError);
+  assert.strictEqual(doc._byId, null);
+
+  var calls = 0;
+  var id = {
+    toString: function() {
+      calls++;
+      assert.strictEqual(doc._byId, null);
+      element.id = 'renamed';
+      return 'renamed';
+    }
+  };
+  assert.ok(doc.getElementById(id) === element);
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(doc.getElementById('original'), null);
+};
+
+exports.idIndexIgnoresNamespacedIds = function() {
+  [false, true].forEach(function(early) {
+    var doc = domino.createDocument('', true);
+    if (early) doc.getElementById('nothing-yet');
+    var element = doc.body.appendChild(doc.createElement('div'));
+    element.setAttributeNS('urn:test', 'id', 'foreign');
+    assert.ok(doc.getElementById('foreign') === null);
+    assert.strictEqual(doc.querySelectorAll('#foreign').length, 0);
+
+    doc.body.removeChild(element);
+    doc.body.appendChild(element);
+    assert.ok(doc.getElementById('foreign') === null);
+    element.setAttributeNS('urn:test', 'id', 'changed');
+    assert.ok(doc.getElementById('changed') === null);
+    doc.body.removeChild(element);
+  });
+};
+
+exports.idIndexSeparatesIdNamespaces = function() {
+  [false, true].forEach(function(early) {
+    [false, true].forEach(function(attached) {
+      [false, true].forEach(function(xml) {
+        var doc = xml ?
+          domino.createDOMImplementation().createDocument(null, 'root', null) :
+          domino.createDocument('', true);
+        var parent = xml ? doc.documentElement : doc.body;
+        if (early) doc.getElementById('nothing-yet');
+        var element = doc.createElement('div');
+        if (attached) parent.appendChild(element);
+        element.setAttributeNS('urn:test', 'id', 'foreign');
+        element.setAttributeNS(null, 'id', 'real');
+        if (!attached) parent.appendChild(element);
+
+        assert.ok(doc.getElementById('real') === element);
+        assert.ok(doc.getElementById('foreign') === null);
+        assert.ok(doc.querySelector('#real') === element);
+        assert.strictEqual(doc.querySelectorAll('#foreign').length, 0);
+
+        element.getAttributeNodeNS(null, 'id').value = 'renamed';
+        assert.strictEqual(doc.getElementById('real'), null);
+        assert.ok(doc.getElementById('renamed') === element);
+        parent.removeChild(element);
+        assert.strictEqual(doc.getElementById('renamed'), null);
+        parent.appendChild(element);
+        assert.ok(doc.getElementById('renamed') === element);
+
+        element.removeAttributeNS(null, 'id');
+        assert.strictEqual(doc.getElementById('renamed'), null);
+        assert.ok(doc.getElementById('foreign') === null);
+        parent.removeChild(element);
+      });
+    });
+  });
+};
+
+exports.reflectsAutofocusAutocapitalizeAndNoModuleUnderTheirStandardNames = function() {
+  var doc = domino.createDocument('');
+
+  var div = doc.createElement('div');
+  div.autofocus.should.equal(false);
+  div.autofocus = true;
+  div.outerHTML.should.equal('<div autofocus=""></div>');
+  div.autofocus = false;
+  div.outerHTML.should.equal('<div></div>');
+
+  div.autocapitalize.should.equal('');
+  div.autocapitalize = 'words';
+  div.outerHTML.should.equal('<div autocapitalize="words"></div>');
+  [
+    ['off', 'none'], ['none', 'none'], ['on', 'sentences'],
+    ['sentences', 'sentences'], ['WORDS', 'words'], ['characters', 'characters'],
+    ['', ''], ['bogus', 'sentences'],
+  ].forEach(function(pair) {
+    div.setAttribute('autocapitalize', pair[0]);
+    div.autocapitalize.should.equal(pair[1]);
+  });
+
+  var script = doc.createElement('script');
+  script.noModule.should.equal(false);
+  script.noModule = true;
+  script.outerHTML.should.equal('<script nomodule=""></script>');
+};
+
+exports.keepsTheOldNamesOfAutofocusAutocapitalizeAndNoModule = function() {
+  var doc = domino.createDocument('');
+
+  var div = doc.createElement('div');
+  div.autoFocus = true;
+  div.autoCapitalize = 'off';
+  div.outerHTML.should.equal('<div autofocus="" autocapitalize="off"></div>');
+  div.autoFocus.should.equal(true);
+  div.autoCapitalize.should.equal('none');
+  div.autoFocus = false;
+  div.outerHTML.should.equal('<div autocapitalize="off"></div>');
+
+  var script = doc.createElement('script');
+  script.nomodule = true;
+  script.outerHTML.should.equal('<script nomodule=""></script>');
+  script.nomodule.should.equal(true);
+  script.nomodule = false;
+  script.outerHTML.should.equal('<script></script>');
+};
+
+exports.formAssociatedElementsDoNotShareReflectedAttributes = function() {
+  var doc = domino.createDocument('');
+
+  // These used to come from the attributes of <button>, <keygen>, <label>
+  // and <object>, which all shared one property object.
+  ['formAction', 'formMethod', 'disabled', 'challenge', 'data', 'useMap']
+    .forEach(function(name) {
+      (name in doc.createElement('progress')).should.equal(false, name);
+    });
+  ('value' in doc.createElement('label')).should.equal(false);
+  ('formAction' in doc.createElement('fieldset')).should.equal(false);
+  ('htmlFor' in doc.createElement('meter')).should.equal(false);
+
+  doc.createElement('fieldset').type.should.equal('fieldset');
+  doc.createElement('output').type.should.equal('output');
+
+  var output = doc.createElement('output');
+  output.htmlFor = 'a b';
+  output.outerHTML.should.equal('<output for="a b"></output>');
+  output.value.should.equal('');
+  output.value = '42';
+  output.outerHTML.should.equal('<output for="a b">42</output>');
+  output.value.should.equal('42');
+
+  var progress = doc.createElement('progress');
+  progress.value.should.equal(0);
+  progress.value = 0.5;
+  progress.outerHTML.should.equal('<progress value="0.5"></progress>');
+
+  var meter = doc.createElement('meter');
+  meter.value = 3;
+  meter.outerHTML.should.equal('<meter value="3"></meter>');
+};
+
+exports.reflectsNewerHtmlAttributes = function() {
+  var doc = domino.createDocument('');
+  function serialize(tag, props) {
+    var el = doc.createElement(tag);
+    Object.keys(props).forEach(function(name) { el[name] = props[name]; });
+    return el.outerHTML;
+  }
+
+  serialize('div', {inert: true}).should.equal('<div inert=""></div>');
+  serialize('div', {popover: 'auto'}).should.equal('<div popover="auto"></div>');
+  serialize('div', {inputMode: 'numeric'}).should.equal('<div inputmode="numeric"></div>');
+  serialize('div', {autocorrect: false}).should.equal('<div autocorrect="off"></div>');
+  serialize('img', {decoding: 'async', fetchPriority: 'high'})
+    .should.equal('<img decoding="async" fetchpriority="high">');
+  serialize('link', {fetchPriority: 'low'}).should.equal('<link fetchpriority="low">');
+  serialize('script', {fetchPriority: 'low'})
+    .should.equal('<script fetchpriority="low"></script>');
+  serialize('details', {name: 'faq'}).should.equal('<details name="faq"></details>');
+  serialize('button', {command: 'show-modal', popoverTargetAction: 'hide'})
+    .should.equal('<button command="show-modal" popovertargetaction="hide"></button>');
+  serialize('input', {webkitdirectory: true, popoverTargetAction: 'show', formAction: '/save'})
+    .should.equal('<input webkitdirectory="" popovertargetaction="show" formaction="/save">');
+  serialize('form', {rel: 'noopener'}).should.equal('<form rel="noopener"></form>');
+  serialize('td', {headers: 'a b'}).should.equal('<td headers="a b"></td>');
+  serialize('video', {playsInline: true, disablePictureInPicture: true, disableRemotePlayback: true})
+    .should.equal('<video playsinline="" disablepictureinpicture="" disableremoteplayback=""></video>');
+  serialize('meter', {min: 0, max: 100, low: 30, high: 80, optimum: 90, value: 42})
+    .should.equal('<meter min="0" max="100" low="30" high="80" optimum="90" value="42"></meter>');
+};
+
+exports.newerHtmlAttributesFollowTheirGetterRules = function() {
+  var doc = domino.createDocument('');
+
+  var div = doc.createElement('div');
+  (div.popover === null).should.equal(true);
+  [['', 'auto'], ['MANUAL', 'manual'], ['hint', 'hint'], ['bogus', 'manual']]
+    .forEach(function(pair) {
+      div.setAttribute('popover', pair[0]);
+      div.popover.should.equal(pair[1]);
+    });
+  div.popover = null;
+  div.hasAttribute('popover').should.equal(false);
+
+  div.autocorrect.should.equal(true);
+  div.setAttribute('autocorrect', 'OFF');
+  div.autocorrect.should.equal(false);
+  ['password', 'url', 'email'].forEach(function(type) {
+    var input = doc.createElement('input');
+    input.type = type;
+    input.autocorrect.should.equal(false, type);
+  });
+  domino.createDocument('<form autocorrect="off"><input></form>')
+    .querySelector('input').autocorrect.should.equal(false);
+  domino.createDocument('<form autocorrect="off"><input autocorrect="bogus"></form>')
+    .querySelector('input').autocorrect.should.equal(true);
+
+  var textarea = doc.createElement('textarea');
+  textarea.setAttribute('inputmode', 'latin');
+  textarea.inputMode.should.equal('');
+
+  var button = doc.createElement('button');
+  button.popoverTargetAction.should.equal('toggle');
+
+  var img = doc.createElement('img');
+  img.fetchPriority.should.equal('auto');
+  img.decoding.should.equal('auto');
+  img.setAttribute('fetchpriority', 'bogus');
+  img.fetchPriority.should.equal('auto');
+
+  var meter = doc.createElement('meter');
+  [meter.min, meter.max, meter.value, meter.low, meter.high, meter.optimum]
+    .should.eql([0, 1, 0, 0, 1, 0.5]);
+};
+
+exports.nativeEventDispatch = function() {
+  if (typeof Event === 'undefined' || typeof CustomEvent === 'undefined') {
+    return;
+  }
+
+  domino.impl.Event.should.equal(globalThis.Event);
+  domino.impl.CustomEvent.should.equal(globalThis.CustomEvent);
+
+  var win = domino.createWindow('<html><body><div id="parent"><button id="btn">Click</button></div></body></html>');
+  var doc = win.document;
+  var parent = doc.getElementById('parent');
+  var btn = doc.getElementById('btn');
+
+  var log = [];
+  parent.addEventListener('custom', function(e) {
+    log.push('parent:' + e.type + ':' + e.detail.data);
+  });
+  btn.addEventListener('custom', function(e) {
+    log.push('btn:' + e.type + ':' + e.detail.data);
+    e.target.should.equal(btn);
+    e.currentTarget.should.equal(btn);
+  });
+
+  var event = new CustomEvent('custom', { bubbles: true, cancelable: true, detail: { data: 'test' } });
+  var dispatched = btn.dispatchEvent(event);
+  dispatched.should.equal(true);
+  log.should.eql(['btn:custom:test', 'parent:custom:test']);
+
+  // stopPropagation
+  log = [];
+  btn.addEventListener('stopped', function(e) {
+    log.push('btn');
+    e.stopPropagation();
+  });
+  parent.addEventListener('stopped', function(e) {
+    log.push('parent');
+  });
+  btn.dispatchEvent(new CustomEvent('stopped', { bubbles: true }));
+  log.should.eql(['btn']);
+
+  // stopImmediatePropagation
+  log = [];
+  btn.addEventListener('immediate', function(e) {
+    log.push('btn1');
+    e.stopImmediatePropagation();
+  });
+  btn.addEventListener('immediate', function(e) {
+    log.push('btn2');
+  });
+  parent.addEventListener('immediate', function(e) {
+    log.push('parent');
+  });
+  btn.dispatchEvent(new CustomEvent('immediate', { bubbles: true }));
+  log.should.eql(['btn1']);
+
+  // preventDefault
+  btn.addEventListener('cancel', function(e) {
+    e.preventDefault();
+  });
+  var cancelEvent = new CustomEvent('cancel', { cancelable: true });
+  btn.dispatchEvent(cancelEvent);
+  cancelEvent.defaultPrevented.should.equal(true);
+
+  // createEvent('Event') + initEvent
+  var uninitEvent = doc.createEvent('Event');
+  (function() {
+    btn.dispatchEvent(uninitEvent);
+  }).should.throw();
+
+  var createdEvent = doc.createEvent('Event');
+  createdEvent.initEvent('created', true, true);
+  var createdLog = [];
+  parent.addEventListener('created', function(e) {
+    createdLog.push('parent:' + e.type);
+  });
+  btn.addEventListener('created', function(e) {
+    createdLog.push('btn:' + e.type);
+  });
+  btn.dispatchEvent(createdEvent).should.equal(true);
+  createdLog.should.eql(['btn:created', 'parent:created']);
+
+  // createEvent('CustomEvent') + initCustomEvent
+  var uninitCustomEvent = doc.createEvent('CustomEvent');
+  (function() {
+    btn.dispatchEvent(uninitCustomEvent);
+  }).should.throw();
+
+  var createdCustom = doc.createEvent('CustomEvent');
+  createdCustom.initCustomEvent('custom_created', true, true, { payload: 123 });
+  var customLog = [];
+  parent.addEventListener('custom_created', function(e) {
+    customLog.push('parent:' + e.type + ':' + e.detail.payload);
+  });
+  btn.dispatchEvent(createdCustom).should.equal(true);
+  customLog.should.eql(['parent:custom_created:123']);
+
+  // UIEvent & MouseEvent prototype inheritance and btn.click()
+  var uiEvent = new domino.impl.UIEvent('resize');
+  (uiEvent instanceof domino.impl.Event).should.equal(true);
+  (uiEvent instanceof domino.impl.UIEvent).should.equal(true);
+
+  var mouseEvent = new domino.impl.MouseEvent('click');
+  (mouseEvent instanceof domino.impl.Event).should.equal(true);
+  (mouseEvent instanceof domino.impl.UIEvent).should.equal(true);
+  (mouseEvent instanceof domino.impl.MouseEvent).should.equal(true);
+
+  var clickEventReceived = null;
+  btn.addEventListener('click', function(e) {
+    clickEventReceived = e;
+  });
+  btn.click();
+  (clickEventReceived !== null).should.equal(true);
+  (clickEventReceived instanceof domino.impl.Event).should.equal(true);
+  (clickEventReceived instanceof domino.impl.MouseEvent).should.equal(true);
+  clickEventReceived.type.should.equal('click');
+
+  // Re-dispatching the same native Event instance across multiple targets
+  var redispatchLog = [];
+  btn.addEventListener('redispatch', function(e) {
+    redispatchLog.push('btn:' + e.target.id);
+  });
+  doc.defaultView.addEventListener('redispatch', function(e) {
+    redispatchLog.push('view:' + (e.target === doc.defaultView ? 'view' : e.target.id));
+  });
+
+  var sharedEvent = new Event('redispatch');
+  btn.dispatchEvent(sharedEvent);
+  doc.defaultView.dispatchEvent(sharedEvent);
+  redispatchLog.should.eql(['btn:btn', 'view:view']);
+
+  // KeyboardEvent
+  var keyEvent = new domino.impl.KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+  (keyEvent instanceof domino.impl.Event).should.equal(true);
+  (keyEvent instanceof domino.impl.UIEvent).should.equal(true);
+  (keyEvent instanceof domino.impl.KeyboardEvent).should.equal(true);
+  keyEvent.key.should.equal('ArrowDown');
+  keyEvent.code.should.equal('ArrowDown');
+  keyEvent.altKey.should.equal(true);
+  keyEvent.getModifierState('Alt').should.equal(true);
+  keyEvent.getModifierState('Control').should.equal(false);
+
+  var keyEventReceived = null;
+  btn.addEventListener('keydown', function(e) {
+    keyEventReceived = e;
+  });
+  btn.dispatchEvent(keyEvent);
+  (keyEventReceived !== null).should.equal(true);
+  keyEventReceived.key.should.equal('ArrowDown');
+
+  var createdKeyEvent = doc.createEvent('KeyboardEvent');
+  createdKeyEvent.initKeyboardEvent('keyup', true, true, null, 'a', 0, false, false, false, false);
+  createdKeyEvent.type.should.equal('keyup');
+  createdKeyEvent.key.should.equal('a');
+};
+
+exports.styleSetPropertyValidation = function() {
+  function setStyle(prop, val, priority) {
+    var doc = domino.createDocument('<div></div>');
+    var el = doc.querySelector('div');
+    if (priority !== undefined) {
+      el.style.setProperty(prop, val, priority);
+    } else {
+      el.style.setProperty(prop, val);
+    }
+    return el.getAttribute('style');
+  }
+
+  // Reject multi-property injection (including `data:` guard bypasses and parser differentials)
+  var rejected = [
+    // data: substring bypasses
+    ['color', "red; position: fixed; inset: 0px; z-index: 2147483647; background-image: url('https://attacker.example/phish.png?data:')"],
+    ['width', '100px; position: fixed; top: 10px; z-index: 2147483646; --bypass: data:; --pad: 1px'],
+    ['--accent', 'blue; position: fixed; top: 20px; z-index: 2147483645; --bypass: data:'],
+    // Top-level semicolons
+    ['color', 'red; position: fixed'],
+    ['color', 'red;'],
+    ['color', '; position: fixed'],
+    ['color', 'red; color: blue'],
+    ['background-image', 'url(data:image/png;base64,AAA); position: fixed'],
+    ['background-image', 'url("data:image/png;base64,AAA"); position: fixed'],
+    // Parentheses inside quotes / unmatched delimiters
+    ['color', "'(' ; position: fixed"],
+    ['color', '"(" ; position: fixed'],
+    ['background-image', 'url("("); position: fixed'],
+    ['color', 'red) ; position: fixed'],
+    ['color', 'red] ; position: fixed'],
+    ['color', 'red} ; position: fixed'],
+    ['color', 'rgb(1, 2'],
+    ['grid-template-columns', '[main-start'],
+    ['--x', '{'],
+    ['--x', '([)]'],
+    // Unclosed strings, escaped backslashes before closing quote, unescaped newlines in strings
+    ['content', '"hello'],
+    ['content', "'hello"],
+    ['content', '"hello\\"'],
+    ['content', '"foo\\\\" ; position: fixed'],
+    ['content', "'foo\\\\' ; position: fixed"],
+    ['content', '"foo\n; position: fixed; --x: "'],
+    ['content', '"foo\r; position: fixed; --x: "'],
+    ['content', '"foo\f; position: fixed; --x: "'],
+    ['content', "'foo\n; position: fixed; --x: '"],
+    // CSS comments
+    ['color', "/* ' */ ; position: fixed"],
+    ['color', '/* ( */ ; position: fixed'],
+    ['color', 'red /* unclosed comment'],
+    ['color', '/*/'],
+    // Unquoted url(...) parser differentials
+    ['background-image', 'url(https://example.com/*); position: fixed; --a: /* */ )'],
+    ['background-image', "url(https://example.com/'foo); position: fixed; --a: '"],
+    ['background-image', 'url(https://example.com/"foo); position: fixed; --a: "'],
+    ['background-image', 'url(https://example.com/(foo); position: fixed; --a: )'],
+    ['background-image', 'url(https://example.com/a b)'],
+    ['background-image', 'url(https://example.com/a\nb)'],
+    ['background-image', 'url(data:image/png;base64,AAA'],
+    // <CDO-token> `<!--` before url(...) bypasses
+    ['background-image', "<!--url(https://a.example/'x);position:fixed;--a:')"],
+    ['background-image', "<!--url(https://a.example/*);position:fixed;--a:/**/)"],
+    ['background-image', "a<!--url(https://a.example/'x);position:fixed;--a:')"],
+    ['color', 'calc(<!--url(a/*)); position: fixed; --a: */))'],
+    // Non-ASCII non-ident code points and lone surrogates before url(...)
+    ['background-image', 'a\u00a0url(a/*); position: fixed; --a: */)'],
+    ['background-image', '\u200burl(a/*); position: fixed; --a: */)'],
+    ['background-image', '\ud800url(a/*); position: fixed; --a: */)'],
+    // Inverse-direction url(...) differentials (#url, @url, \x00, lone surrogates, non-ASCII non-ident)
+    ['background-image', '#url(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', '@url(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', '##url(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', '@@url(a/*) "*/); position: fixed; --a: "'],
+    ['color', 'calc(#url(a/*) "*/); position: fixed; --a: ")'],
+    ['color', 'calc(@url(a/*) "*/); position: fixed; --a: ")'],
+    ['background-image', '\x00url(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', '\ud800url(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', '\udc00url(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', '\u200burl(a/*) "*/); position: fixed; --a: "'],
+    ['background-image', 'a\u00a0url(a/*) "*/); position: fixed; --a: "'],
+    // Unclosed hex-escape inputs (must reject linearly without backtracking)
+    ['content', '"' + '\\aaaaaa'.repeat(25)],
+    ['background-image', 'url(' + '\\aaaaaa'.repeat(25)],
+    // Escaped url( obfuscation
+    ['background-image', '\\75 rl(https://example.com/*); position: fixed; --a: /* */ )'],
+    ['background-image', '\\75\\72\\6c(https://example.com/*); position: fixed; --a: /* */ )'],
+    // Trailing / invalid backslashes
+    ['color', 'red\\'],
+    ['color', 'red\\\\\\'],
+    ['color', 'red\\\n; position: fixed'],
+    // !important inside value
+    ['color', 'red !important'],
+    ['color', 'red !IMPORTANT'],
+    ['color', 'red ! important'],
+    ['color', 'red !/*c*/important /* trailing */'],
+    ['color', 'red !\\69 mportant'],
+    // Invalid property names
+    ['color: red; position', 'fixed'],
+    ['color; position', 'fixed'],
+    ['', 'red'],
+    ['--', 'red'],
+    ['123', 'red'],
+    ['@import', 'red'],
+    ['a<b', 'red'],
+    ['\x00', 'red'],
+    ['--a.b', 'red'],
+    ['--a<b', 'red'],
+    ['--a,b', 'red'],
+    ['--a+b', 'red'],
+  ];
+
+  rejected.forEach(function(entry) {
+    (setStyle(entry[0], entry[1]) === null).should.equal(true);
+  });
+
+  // Accept legitimate single-property CSS values (including semicolons inside strings/urls/parens/comments)
+  var largeDataUri = 'url(data:image/png;base64,' + 'A'.repeat(100000) + ')';
+  var accepted = [
+    ['color', 'red', 'color: red;'],
+    ['width', '100px', 'width: 100px;'],
+    ['width', 'calc(100% - 20px)', 'width: calc(100% - 20px);'],
+    ['width', 'calc(100% / 2)', 'width: calc(100% / 2);'],
+    ['color', 'rgb(255 0 0 / 50%)', 'color: rgb(255 0 0 / 50%);'],
+    ['aspect-ratio', '16 / 9', 'aspect-ratio: 16 / 9;'],
+    ['font', '14px/1.5 sans-serif', 'font: 14px/1.5 sans-serif;'],
+    ['color', 'var(--my-color, rgba(0, 0, 0, 0.5))', 'color: var(--my-color, rgba(0, 0, 0, 0.5));'],
+    ['background-image', 'url(data:image/png;base64,iVBORw0KGgo=)', 'background-image: url(data:image/png;base64,iVBORw0KGgo=);'],
+    ['background-image', 'URL(data:image/png;base64,iVBORw0KGgo=)', 'background-image: URL(data:image/png;base64,iVBORw0KGgo=);'],
+    ['background-image', 'url(  data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E  )', 'background-image: url(  data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E  );'],
+    ['background-image', 'url("data:image/png;base64,iVBORw0KGgo=")', 'background-image: url("data:image/png;base64,iVBORw0KGgo=");'],
+    ['background-image', "url('data:image/png;base64,iVBORw0KGgo=')", "background-image: url('data:image/png;base64,iVBORw0KGgo=');"],
+    ['background-image', 'url("https://example.com/a;b=1")', 'background-image: url("https://example.com/a;b=1");'],
+    ['background-image', 'url("foo\\"bar;baz")', 'background-image: url("foo\\"bar;baz");'],
+    ['background-image', 'url("foo\\\\")', 'background-image: url("foo\\\\");'],
+    ['background-image', 'url(a\\20 b.png)', 'background-image: url(a\\20 b.png);'],
+    ['background-image', 'url()', 'background-image: url();'],
+    ['background-image', largeDataUri, 'background-image: ' + largeDataUri + ';'],
+    ['background-image', 'linear-gradient(to right, red, blue), url(data:image/png;base64,AAA)', 'background-image: linear-gradient(to right, red, blue), url(data:image/png;base64,AAA);'],
+    ['content', '"a; b"', 'content: "a; b";'],
+    ['content', '"a\\61\nb"', 'content: "a\\61\nb";'],
+    ['content', "'hello; world'", "content: 'hello; world';"],
+    ['content', '"foo !important"', 'content: "foo !important";'],
+    ['font-family', '"Helvetica Neue", Arial, sans-serif', 'font-family: "Helvetica Neue", Arial, sans-serif;'],
+    ['grid-template-columns', '[main-start] 1fr [main-end]', 'grid-template-columns: [main-start] 1fr [main-end];'],
+    ['color', 'red /* comment ; with semicolon */', 'color: red /* comment ; with semicolon */;'],
+    ['--custom', '"a; b"', '--custom: "a; b";'],
+    ['--custom', '(a; b)', '--custom: (a; b);'],
+    ['--caf\u00e9', 'red', '--caf\u00e9: red;'],
+    ['font-family', 'Foo\\;Bar', 'font-family: Foo\\;Bar;'],
+  ];
+
+  accepted.forEach(function(entry) {
+    setStyle(entry[0], entry[1]).should.equal(entry[2]);
+  });
+
+  // Explicit priority argument and setPropertyPriority still work
+  setStyle('color', 'red', 'important').should.equal('color: red !important;');
+  var prioDoc = domino.createDocument('<div style="color: red;"></div>');
+  var prioEl = prioDoc.querySelector('div');
+  prioEl.style.setPropertyPriority('color', 'important');
+  prioEl.getAttribute('style').should.equal('color: red !important;');
+  prioEl.style.setPropertyPriority('color', '');
+  prioEl.getAttribute('style').should.equal('color: red;');
+  // Rejected setProperty does not overwrite an existing valid style attribute
+  prioEl.style.setProperty('color', 'blue; position: fixed');
+  prioEl.getAttribute('style').should.equal('color: red;');
+
+  // Object.prototype property names do not collide or pollute
+  setStyle('constructor', 'red').should.equal('constructor: red;');
+  setStyle('__proto__', 'red').should.equal('__proto__: red;');
+  var protoDoc = domino.createDocument('<div></div>');
+  var protoEl = protoDoc.querySelector('div');
+  protoEl.style.getPropertyValue('constructor').should.equal('');
+  protoEl.style.getPropertyPriority('constructor').should.equal('');
+  protoEl.style.removeProperty('constructor');
+  (protoEl.getAttribute('style') === null).should.equal(true);
+  protoEl.style.setPropertyPriority('constructor', 'important');
+  (protoEl.getAttribute('style') === null).should.equal(true);
+
+  // Reparse round trips must not split single properties into multiple declarations
+  var roundTripCases = [
+    ['color', 'red /* ; position: fixed; --a: */'],
+    ['font-family', 'Foo\\; position: fixed'],
+    ['content', '"foo\\" ; position: fixed"'],
+    ['background-image', 'url(https://example.com/a\\)b;position:fixed)'],
+    ['--x', 'calc(")" ; position: fixed; --a: 1)'],
+    ['--x', '[a; position: fixed]'],
+    ['--x', '{a; position: fixed}'],
+    ['background-image', 'a\u00e9url(a/* ); position: fixed; --a: */)'],
+    ['background-image', 'a\ud83d\ude00url(a/* ); position: fixed; --a: */)'],
+    ['background-image', '\\<!--url(a/* ); position: fixed; --a: */)'],
+    ['background-image', '#url(a/* ); position: fixed; --a: */)'],
+    ['background-image', '@url(a/* ); position: fixed; --a: */)'],
+    ['background-image', '#\\61 url(a/* ); position: fixed; --a: */)'],
+    ['--x', 'foo\\!important'],
+  ];
+  roundTripCases.forEach(function(entry) {
+    var d1 = domino.createDocument('<div></div>');
+    var e1 = d1.querySelector('div');
+    e1.style.setProperty(entry[0], entry[1]);
+    var d2 = domino.createDocument(e1.outerHTML);
+    var e2 = d2.querySelector('div');
+    e2.style.getPropertyValue(entry[0]).should.equal(entry[1]);
+    e2.style.getPropertyPriority(entry[0]).should.equal('');
+    e2.style.getPropertyValue('position').should.equal('');
+    e2.style.removeProperty(entry[0]);
+    e2.getAttribute('style').should.equal('');
+  });
+
+  // Reparse round trips for multiple properties with quotes/backslashes/unquoted url `/*`
+  var multiDoc1 = domino.createDocument('<div></div>');
+  var multiEl1 = multiDoc1.querySelector('div');
+  multiEl1.style.setProperty('content', '"("');
+  multiEl1.style.setProperty('font-family', '"foo\\\\"');
+  multiEl1.style.setProperty('background-image', 'url(https://example.com/*)');
+  multiEl1.style.setProperty('color', 'blue');
+  var multiDoc2 = domino.createDocument(multiEl1.outerHTML);
+  var multiEl2 = multiDoc2.querySelector('div');
+  multiEl2.style.getPropertyValue('content').should.equal('"("');
+  multiEl2.style.getPropertyValue('font-family').should.equal('"foo\\\\"');
+  multiEl2.style.getPropertyValue('background-image').should.equal('url(https://example.com/*)');
+  multiEl2.style.getPropertyValue('color').should.equal('blue');
+
+  // Proxy property assignment enforces the same validation
+  var doc = domino.createDocument('<a id="badge">hi</a>');
+  var a = doc.getElementById('badge');
+  a.style.color = "red; position: fixed; inset: 0px; z-index: 2147483647; background-image: url('https://attacker.example/phish.png?data:')";
+  (a.getAttribute('style') === null).should.equal(true);
+  a.style.backgroundImage = 'url(data:image/png;base64,iVBORw0KGgo=)';
+  a.getAttribute('style').should.equal('background-image: url(data:image/png;base64,iVBORw0KGgo=);');
 };

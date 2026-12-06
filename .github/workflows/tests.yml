@@ -21,9 +21,14 @@ jobs:
           # checkout this is an improved security measure.
           persist-credentials: false
           submodules: true
-      - uses: actions/cache@v3
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          path: /.yarn/cache
-          key: v1-${{hashFiles('yarn.lock')}}
-      - run: yarn install --immutable
-      - run: yarn mocha -R spec
+          run_install: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Setup Puppeteer
+        run: pnpm puppeteer browsers install chrome
+      - run: pnpm test -R spec

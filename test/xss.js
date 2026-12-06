@@ -1,6 +1,6 @@
 'use strict';
 var domino = require('../lib');
-var puppeteer = require("puppeteer");
+var puppeteer = require('puppeteer');
 var NodeUtils = require('../lib/NodeUtils');
 
 exports = exports.xss = {};
@@ -13,298 +13,915 @@ exports = exports.xss = {};
 
 async function alertFired(html) {
   let alerted = false;
-  const page = await incognito.newPage();
-  page.on("dialog", async dialog => {
+  const page = await browser.newPage();
+  page.on('dialog', async (dialog) => {
     alerted = true;
     await dialog.accept();
   });
-  await page.goto("data:text/html," + html, {waitUntil: 'load'});
+  await page.goto('data:text/html,' + html, { waitUntil: 'load' });
   return alerted;
 }
 
 /** @type {puppeteer.Browser} */
 let browser;
-/** @type {puppeteer.BrowserContext} */
-let incognito;
 
-exports.before = async function() {
-  browser = await puppeteer.launch({headless:"new"});
-  incognito = await browser.createIncognitoBrowserContext();
-}
-
-exports.after = async function() {
-  await incognito.close();
-  await browser.close();
-}
-
-exports.fp170_31 = function() {
-  var document = domino.createDocument(
-    '<img src="test.jpg" alt="``onload=xss()" />'
-  );
-  // In particular, ensure alt attribute is quoted, not: ...alt=``onload=xss()
-  document.body.innerHTML.should.equal(
-    '<img src="test.jpg" alt="``onload=xss()">'
-  );
+exports.before = async function () {
+  browser = await puppeteer.launch({
+    headless: 'new',
+    args: ['--no-sandbox', '--disable-gpu', '--incognito'],
+  });
 };
 
-exports.fp170_32 = function() {
-  var document = domino.createDocument(
-    '<article  xmlns="urn:img src=x onerror=xss()//">123'
-  );
+exports.after = async function () {
+  await browser.close();
+};
+
+exports.fp170_31 = function () {
+  var document = domino.createDocument('<img src="test.jpg" alt="``onload=xss()" />');
+  // In particular, ensure alt attribute is quoted, not: ...alt=``onload=xss()
+  document.body.innerHTML.should.equal('<img src="test.jpg" alt="``onload=xss()">');
+};
+
+exports.fp170_32 = function () {
+  var document = domino.createDocument('<article  xmlns="urn:img src=x onerror=xss()//">123');
   // XXX check XML serialization as well, once that's implemented
   // In particular, ensure that the xmlns string isn't used as an XML prefix
   // when serializing (and, of course, that attribute value is quoted)
   document.body.innerHTML.should.equal(
-    '<article xmlns="urn:img src=x onerror=xss()//">123</article>'
+    '<article xmlns="urn:img src=x onerror=xss()//">123</article>',
   );
 };
 
-exports.fp170_33 = function() {
+exports.fp170_33 = function () {
   var document = domino.createDocument(
-    '<p style="font -family:\'ar\\27\\3bx\\3aexpression\\28xss\\28\\29\\29\\3bial\'"></p>'
+    '<p style="font -family:\'ar\\27\\3bx\\3aexpression\\28xss\\28\\29\\29\\3bial\'"></p>',
   );
   // Be sure domino doesn't decode the backslash escapes
   // (especially in the future if we parse the CSS values more fully)
   document.body.innerHTML.should.equal(
-    '<p style="font -family:\'ar\\27\\3bx\\3aexpression\\28xss\\28\\29\\29\\3bial\'"></p>'
+    '<p style="font -family:\'ar\\27\\3bx\\3aexpression\\28xss\\28\\29\\29\\3bial\'"></p>',
   );
 };
 
-exports.fp170_34 = function() {
+exports.fp170_34 = function () {
   var document = domino.createDocument(
-    '<p style="font -family:\'ar&quot;;x=expression(xss())/*ial\'"></p>'
+    '<p style="font -family:\'ar&quot;;x=expression(xss())/*ial\'"></p>',
   );
   // Be sure domino re-encodes the entities correctly
   // (especially in the future if we parse the CSS values more fully)
   document.body.innerHTML.should.equal(
-    '<p style="font -family:\'ar&quot;;x=expression(xss())/*ial\'"></p>'
+    '<p style="font -family:\'ar&quot;;x=expression(xss())/*ial\'"></p>',
   );
 };
 
-exports.fp170_35 = function() {
+exports.fp170_35 = function () {
   var document = domino.createDocument(
-    '<img style="font-fa\\22onload\\3dxss\\28\\29\\20mily:\'arial\'" src="test.jpg" />'
+    '<img style="font-fa\\22onload\\3dxss\\28\\29\\20mily:\'arial\'" src="test.jpg" />',
   );
   // Again, ensure domino doesn't decode the backslash escapes
   // (especially in the future if we parse the CSS values more fully)
   document.body.innerHTML.should.equal(
-    '<img style="font-fa\\22onload\\3dxss\\28\\29\\20mily:\'arial\'" src="test.jpg">'
+    '<img style="font-fa\\22onload\\3dxss\\28\\29\\20mily:\'arial\'" src="test.jpg">',
   );
 };
 
-exports.fp170_36 = function() {
+exports.fp170_36 = function () {
   var document = domino.createDocument(
-    '<style>*{font-family:\'ar&lt;img src=&quot;test.jpg&quot; onload=&quot;xss()&quot;/&gt;ial\'}</style>'
+    "<style>*{font-family:'ar&lt;img src=&quot;test.jpg&quot; onload=&quot;xss()&quot;/&gt;ial'}</style>",
   );
   // Ensure that HTML entities are properly encoded inside <style>
   document.head.innerHTML.should.equal(
-    '<style>*{font-family:\'ar&lt;img src=&quot;test.jpg&quot; onload=&quot;xss()&quot;/&gt;ial\'}</style>'
+    "<style>*{font-family:'ar&lt;img src=&quot;test.jpg&quot; onload=&quot;xss()&quot;/&gt;ial'}</style>",
   );
 };
 
-exports.fp170_37 = function() {
+exports.fp170_37 = function () {
   var document = domino.createDocument(
-    '<p><svg><style>*{font-family:\'&lt;&sol;style&gt;&lt;img/src=x&Tab;onerror=xss()&sol;&sol;\'}</style></svg></p>'
+    "<p><svg><style>*{font-family:'&lt;&sol;style&gt;&lt;img/src=x&Tab;onerror=xss()&sol;&sol;'}</style></svg></p>",
   );
   // Ensure that HTML entities are properly encoded inside <style>
   document.body.innerHTML.should.equal(
-    '<p><svg><style>*{font-family:\'&lt;/style&gt;&lt;img/src=x\tonerror=xss()//\'}</style></svg></p>'
+    "<p><svg><style>*{font-family:'&lt;/style&gt;&lt;img/src=x\tonerror=xss()//'}</style></svg></p>",
   );
 };
 
-exports.escapeAngleBracketsInDivAttr = function() {
-  var document = domino.createDocument(
-    `<div>You don't have JS! Click<a href="#" title="Search for </div><script>alert(1)</script> without JS">here</a> to go to the no-js website.</div>`
-  );
-  document.body.innerHTML.should.equal(
-    `<div>You don't have JS! Click<a href="#" title="Search for &lt;/div&gt;&lt;script&gt;alert(1)&lt;/script&gt; without JS">here</a> to go to the no-js website.</div>`
-  );
-};
+const HTML_ELEMENT = null;
+const SVG = 'http://www.w3.org/2000/svg';
+const MATHML = 'http://www.w3.org/1998/Math/MathML';
 
-exports.escapeAngleBracketsInNoScriptAttr = function() {
-  var document = domino.createDocument(
-    `<div><noscript>You don't have JS! Click<a href="#" title="Search for </noscript><script>alert(1)</script> without JS">here</a> to go to the no-js website.</noscript></div>`
-  );
-  document.body.innerHTML.should.equal(
-    `<div><noscript>You don't have JS! Click<a href="#" title="Search for &lt;/noscript&gt;&lt;script&gt;alert(1)&lt;/script&gt; without JS">here</a> to go to the no-js website.</noscript></div>`
-  );
-};
-
-exports.styleMatchingClosingTagInRawText = function() {
+exports.htmlStyleTextMovedIntoForeignContentIsEscaped = function () {
+  const payload =
+    '--literal:"&copy;\u00A0";/*<img><script>alert("foreign-style-xss")</script>*/';
   const document = domino.createDocument('');
-  const style = document.createElement("style");
-  style.textContent = "abc</style><script>alert(1)</script>";
+  const svg = document.createElementNS(SVG, 'svg');
+  const group = document.createElementNS(SVG, 'g');
+  const wrapper = document.createElement('g');
+  const style = document.createElement('style');
+  const marker = document.createElement('span');
+  style.textContent = payload;
+  marker.textContent = 'kept';
+  style.appendChild(marker);
+  wrapper.appendChild(style);
+  svg.appendChild(group);
+  document.body.appendChild(svg);
+  document.body.appendChild(wrapper);
+  document.serialize().should.containEql('<style>' + payload);
+  group.appendChild(wrapper);
+
+  const html = document.serialize();
+  html.should.containEql(
+    '--literal:"&amp;copy;&nbsp;";/*&lt;img&gt;&lt;script&gt;',
+  );
+  html.should.containEql('&lt;/script&gt;*/');
+  html.should.containEql('<span>kept</span>');
+  return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
+};
+
+const styleCss =
+  '@media (width < 600px) { svg > g { --label: "&"; } }' +
+  '/*<img><script>alert(1)</script>*/';
+const serializedStyleCss =
+  '@media (width &lt; 600px) { svg &gt; g { --label: "&amp;"; } }' +
+  '/*&lt;img&gt;&lt;script&gt;alert(1)&lt;/script&gt;*/';
+// Placeholder for a <style> with `styleCss` in `serializeStyleTree()` trees.
+const STYLE = {};
+
+// Appends the way Angular's DomRenderer does: the children of a <template> go
+// to its content.
+function append(parent, child) {
+  (parent.localName === 'template' && parent.content ?
+    parent.content : parent).appendChild(child);
+}
+
+function el(namespace, name, children = [], attributes = {}) {
+  return { namespace, name, children, attributes };
+}
+
+function serializeStyleTree(tree) {
+  const document = domino.createDocument('');
+  let style;
+  const build = (parent, node) => {
+    if (node === STYLE) {
+      style = document.createElement('style');
+      style.textContent = styleCss;
+      append(parent, style);
+      return;
+    }
+    const element = node.namespace ?
+      document.createElementNS(node.namespace, node.name) :
+      document.createElement(node.name);
+    for (const attribute in node.attributes) {
+      element.setAttribute(attribute, node.attributes[attribute]);
+    }
+    append(parent, element);
+    for (const child of node.children) {
+      build(element, child);
+    }
+  };
+  build(document.body, tree);
+  return { html: document.serialize(), style };
+}
+
+function createStyleDocument(ancestors) {
+  const document = domino.createDocument('');
+  let parent = document.body;
+  for (const [namespace, name, attributes = {}] of ancestors) {
+    const element = namespace ?
+      document.createElementNS(namespace, name) : document.createElement(name);
+    for (const attribute in attributes) {
+      element.setAttribute(attribute, attributes[attribute]);
+    }
+    append(parent, element);
+    parent = element;
+  }
+
+  const style = document.createElement('style');
+  style.textContent = styleCss;
+  append(parent, style);
+  return { document, style };
+}
+
+function assertStyleSerialization(ancestors, expected) {
+  const { document, style } = createStyleDocument(ancestors);
+  const serialized = '<style>' + expected + '</style>';
+  document.body.serialize().should.containEql(serialized);
+  style.outerHTML.should.equal(serialized);
+}
+
+exports.rawContentIsEscapedInsideSvgOrMath = function () {
+  const escaped = [
+    [[SVG, 'svg']],
+    [[SVG, 'svg'], [HTML_ELEMENT, 'g']],
+    [[SVG, 'svg'], [SVG, 'foreignObject'], [HTML_ELEMENT, 'svg']],
+    [[SVG, 'svg'], [HTML_ELEMENT, 'div'], [SVG, 'svg']],
+    [[MATHML, 'math'], [HTML_ELEMENT, 'mtext'], [HTML_ELEMENT, 'mglyph']],
+    [[MATHML, 'math'],
+      [MATHML, 'annotation-xml', { encoding: 'application/xml' }]],
+    [[MATHML, 'math'], [SVG, 'foreignObject']],
+    [[MATHML, 'math'], [HTML_ELEMENT, 'title']],
+    [[SVG, 'svg'], [MATHML, 'mtext']],
+    [[SVG, 'svg'],
+      [HTML_ELEMENT, 'annotation-xml', { encoding: 'text/html' }]],
+    // Integration points are not tracked: whether a parser reads their
+    // content as HTML depends on what comes before it, so any `svg` or `math`
+    // element around raw text gets it escaped.
+    [[SVG, 'svg'], [SVG, 'foreignObject'], [HTML_ELEMENT, 'div']],
+    [[SVG, 'svg'], [SVG, 'foreignObject'], [SVG, 'a']],
+    [[MATHML, 'math'], [HTML_ELEMENT, 'mtext']],
+    [[MATHML, 'math'],
+      [MATHML, 'annotation-xml', { encoding: 'text/html' }]],
+    [[MATHML, 'math'],
+      [MATHML, 'annotation-xml', { encoding: 'application/xml' }],
+      [HTML_ELEMENT, 'div']],
+    // Template contents are serialized in place.
+    [[SVG, 'svg'], [HTML_ELEMENT, 'template']],
+    [[MATHML, 'math'], [HTML_ELEMENT, 'template']],
+    // A parser reads tag names case-insensitively, whatever the namespace.
+    [['http://www.w3.org/1999/xhtml', 'SvG']],
+    [['urn:example', 'MATH']],
+  ];
+  const raw = [
+    [],
+    [[HTML_ELEMENT, 'div']],
+    // Outside of an `svg` or `math` element, a parser reads these as HTML.
+    [[SVG, 'g']],
+    [[SVG, 'foreignObject']],
+    [[MATHML, 'mtext']],
+    [[HTML_ELEMENT, 'svgs'], [HTML_ELEMENT, 'mat']],
+    [['urn:example', 'x:svg']],
+  ];
+  for (const ancestors of escaped) {
+    assertStyleSerialization(ancestors, serializedStyleCss);
+  }
+  for (const ancestors of raw) {
+    assertStyleSerialization(ancestors, styleCss);
+  }
+};
+
+exports.rawContentIsEscapedOnceAParserMayLeaveTheTree = async function () {
+  const icon = el(SVG, 'svg', [el(SVG, 'g', [el(HTML_ELEMENT, 'span')])]);
+  const serialized = '<style>' + serializedStyleCss + '</style>';
+  const trees = [
+    // The <span> pops a parser out of the icon back to the <foreignObject>,
+    // and the stray </svg> of the icon then closes the <svg> around it.
+    el(SVG, 'svg', [el(SVG, 'svg', [el(SVG, 'foreignObject', [icon, STYLE])])]),
+    // The ignored <tr> leaves a stray </tr> that closes the foreign <tr>.
+    el(SVG, 'svg', [el(HTML_ELEMENT, 'tr', [el(SVG, 'foreignObject', [
+      el(HTML_ELEMENT, 'tr'), STYLE])])]),
+    // <tr> is ignored outside of a table, so <mglyph> stays MathML.
+    el(MATHML, 'math', [el(MATHML, 'mtext', [
+      el(HTML_ELEMENT, 'tr', [el(MATHML, 'mglyph', [STYLE])])])]),
+    // <table> pops a parser out of the <svg>, so <math> starts MathML.
+    el(SVG, 'svg', [el(HTML_ELEMENT, 'table'),
+      el(MATHML, 'math', [el(HTML_ELEMENT, 'title', [STYLE])])]),
+    // <div> closes the <p> and <textarea> is ended by the one inside it, so
+    // <mglyph> is read at the <mtext>, where it stays MathML.
+    el(MATHML, 'math', [el(MATHML, 'mtext', [el(HTML_ELEMENT, 'p', [
+      el(HTML_ELEMENT, 'div'), el(MATHML, 'mglyph', [STYLE])])])]),
+    el(MATHML, 'math', [el(MATHML, 'mtext', [el(HTML_ELEMENT, 'textarea', [
+      el(HTML_ELEMENT, 'textarea'), el(MATHML, 'mglyph', [STYLE])])])]),
+    // The inner <title> ends the HTML one early and its stray </title> then
+    // closes the SVG <title>.
+    el(SVG, 'svg', [el(SVG, 'title', [
+      el(HTML_ELEMENT, 'title', [el(HTML_ELEMENT, 'title')]), STYLE])]),
+    // A <form> inside a form is ignored, its stray </form> closes the foreign
+    // one.
+    el(HTML_ELEMENT, 'form', [el(SVG, 'svg', [el(SVG, 'form', [
+      el(SVG, 'foreignObject', [el(HTML_ELEMENT, 'form'), STYLE])])])]),
+    // <b> pops the <mglyph> back to the <mtext>, and its stray </mglyph> then
+    // closes the outer one.
+    el(MATHML, 'math', [el(MATHML, 'mglyph', [el(MATHML, 'mtext', [
+      el(MATHML, 'mglyph', [el(HTML_ELEMENT, 'b')]), STYLE])])]),
+    // The inner <noembed> ends the outer one, whose text the <svg> start tag
+    // was part of, so the </svg> after it closes the <svg> around.
+    el(SVG, 'svg', [el(SVG, 'svg', [el(SVG, 'foreignObject', [
+      el(HTML_ELEMENT, 'noembed', [el(SVG, 'svg', [el(HTML_ELEMENT, 'noembed')]),
+        STYLE])])])]),
+    // <div> closes the <p> and the <a> in it, so the stray </a> reaches the
+    // <foreignObject> and closes the SVG <a> around it.
+    el(SVG, 'svg', [el(SVG, 'a', [el(SVG, 'foreignObject', [
+      el(HTML_ELEMENT, 'p', [el(HTML_ELEMENT, 'a', [el(HTML_ELEMENT, 'div')]),
+        STYLE])])], { href: '/x' })]),
+    // An <input> has no end tag, but it is not void in foreign content, so it
+    // stays open: the stray </input> then closes it with the <foreignObject>
+    // in it, and in <annotation-xml> it makes the <svg> after it MathML.
+    el(SVG, 'svg', [el(HTML_ELEMENT, 'input'), el(SVG, 'foreignObject', [
+      el(SVG, 'input'), STYLE])]),
+    el(MATHML, 'math', [el(MATHML, 'annotation-xml', [
+      el(HTML_ELEMENT, 'input'), el(SVG, 'svg', [el(SVG, 'foreignObject', [
+        STYLE])])])]),
+    // An <svg> in a table is foster parented, so the HTML at its <desc> is
+    // parsed in the table insertion mode, where <table> pops up to the outer
+    // table and the stray </desc></svg> then close the outer ones.
+    el(SVG, 'svg', [el(SVG, 'svg', [el(SVG, 'desc', [
+      el(HTML_ELEMENT, 'table', [el(SVG, 'svg', [el(SVG, 'desc', [
+        el(HTML_ELEMENT, 'table')])])]), STYLE])])]),
+    // As SVG, <td> leaves the parser in the table insertion mode.
+    el(SVG, 'svg', [el(SVG, 'svg', [el(SVG, 'foreignObject', [
+      el(HTML_ELEMENT, 'table', [el(SVG, 'svg', [el(SVG, 'td', [
+        el(SVG, 'foreignObject', [el(HTML_ELEMENT, 'table')])])])]),
+      STYLE])])]),
+    el(MATHML, 'math', [el(MATHML, 'math', [el(MATHML, 'mtext', [
+      el(HTML_ELEMENT, 'table', [el(MATHML, 'math', [el(MATHML, 'mtext', [
+        el(HTML_ELEMENT, 'table')])])]), STYLE])])]),
+    el(MATHML, 'math', [el(MATHML, 'math', [
+      el(MATHML, 'annotation-xml', [el(HTML_ELEMENT, 'table', [
+        el(MATHML, 'math', [el(MATHML, 'annotation-xml', [
+          el(HTML_ELEMENT, 'table')], { encoding: 'text/html' })])]), STYLE],
+      { encoding: 'text/html' })])]),
+    // In a cell, <tr> and <table> pop the integration point and the <svg> in
+    // it up to the outer table, and the stray </foreignObject></svg> then
+    // close the outer ones.
+    el(SVG, 'svg', [el(SVG, 'svg', [el(SVG, 'foreignObject', [
+      el(HTML_ELEMENT, 'table', [el(HTML_ELEMENT, 'tr', [el(HTML_ELEMENT, 'td', [
+        el(SVG, 'svg', [el(SVG, 'foreignObject', [el(HTML_ELEMENT, 'tr'),
+          el(HTML_ELEMENT, 'table')])])])])]), STYLE])])]),
+  ];
+  for (const tree of trees) {
+    const { html, style } = serializeStyleTree(tree);
+    html.should.containEql(serialized);
+    style.outerHTML.should.equal(serialized);
+    (await alertFired(html)).should.be.false('alert fired for: ' + html);
+  }
+
+  // <hr> pops the parser out of the <math>, so the <script> is raw text again,
+  // and the text in it still must not end it.
+  const document = domino.createDocument('');
+  const math = document.createElementNS(MATHML, 'math');
+  const script = document.createElement('script');
+  const italic = document.createElement('i');
+  const style = document.createElement('style');
+  style.textContent = '</script><img src=x onerror=alert(1)>';
+  italic.appendChild(style);
+  script.appendChild(italic);
+  math.appendChild(document.createElement('hr'));
+  math.appendChild(script);
+  document.body.appendChild(math);
+  const html = document.serialize();
+  html.should.containEql(
+    '<script><i><style>&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;');
+  (await alertFired(html)).should.be.false('alert fired for: ' + html);
+
+  // Once the outermost <svg> is closed a parser follows the tree again.
+  serializeStyleTree(el(HTML_ELEMENT, 'div', [trees[0], STYLE])).html
+    .should.containEql('</svg></svg><style>' + styleCss + '</style>');
+};
+
+exports.rawTextReadAsForeignContentKeepsTheEndTagsInIt = async function () {
+  // A parser reads this <style> as SVG, so the end tag of the HTML <style> in
+  // its <desc> is real. Escaped as raw text, it would make the parser read
+  // the </desc></svg> after it as text, stay in the inner <svg> and read the
+  // next <style> as SVG.
+  const style = el(SVG, 'style', [el(SVG, 'svg', [el(SVG, 'desc', [
+    el(HTML_ELEMENT, 'style')])])]);
+  const { html } = serializeStyleTree(el(HTML_ELEMENT, 'div', [
+    el(SVG, 'svg', [style]), STYLE]));
+  html.should.containEql('<svg><style>&lt;svg>&lt;desc>&lt;style>' +
+    '&lt;/style>&lt;/desc>&lt;/svg></style></svg><style>' + styleCss +
+    '</style>');
+  (await alertFired(html)).should.be.false('alert fired for: ' + html);
+
+  const document = domino.createDocument('');
+  const svg = document.createElementNS(SVG, 'svg');
+  const svgStyle = document.createElementNS(SVG, 'style');
+  const desc = document.createElementNS(SVG, 'desc');
+  desc.appendChild(document.createElement('style'));
+  svgStyle.appendChild(document.createElementNS(SVG, 'svg')).appendChild(desc);
+  svg.appendChild(svgStyle);
+  svgStyle.outerHTML.should.equal('<style>&lt;svg>&lt;desc>&lt;style>' +
+    '&lt;/style>&lt;/desc>&lt;/svg></style>');
+
+  // The same for the end tag of an HTML <title> in an SVG <title>.
+  serializeStyleTree(el(SVG, 'svg', [el(SVG, 'title', [el(SVG, 'svg', [
+    el(SVG, 'style', [el(SVG, 'svg', [el(SVG, 'foreignObject', [
+      el(HTML_ELEMENT, 'title')])])])])])])).html.should.containEql(
+    '<style>&lt;svg>&lt;foreignObject>&lt;title>&lt;/title>' +
+    '&lt;/foreignObject>&lt;/svg></style>');
+};
+
+exports.fallbackRawContentIsEscapedInForeignContent = function () {
+  // In foreign content a kept comment opener comments out what follows, up to
+  // a `-->` that may come from raw text further down.
+  const document = domino.createDocument('');
+  const svg = document.createElementNS(SVG, 'svg');
+  const noembed = document.createElement('noembed');
+  const style = document.createElement('style');
+  noembed.textContent = '<!--';
+  style.textContent = '--><img src=x onerror=alert(1)>';
+  svg.appendChild(noembed);
+  document.body.appendChild(svg);
+  document.body.appendChild(style);
+
+  const html = document.serialize();
+  html.should.containEql('<noembed>&lt;!--</noembed>');
+  return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
+};
+
+exports.scriptDoubleEscapedStateIsEscapedInForeignContent = async function () {
+  // Read as raw text, `<!--<script>` puts a <script> in a state where its end
+  // tag doesn't end it. A <script> that a parser reads at an integration point
+  // then swallows the end tags of the foreign elements around it, up to the
+  // end tag of a later <script>, and the parser reads the <style> after them
+  // as SVG.
+  for (const setContent of [
+    (script, data) => { script.textContent = data; },
+    (script, data) => { script.dangerouslySetInnerHTML = data; },
+  ]) {
+    const document = domino.createDocument('');
+    for (const [depth, data] of [[2, '<!--<script>'], [1, '-->']]) {
+      let parent = document.body;
+      for (let i = 0; i < depth; i++) {
+        parent = parent.appendChild(document.createElementNS(SVG, 'svg'));
+      }
+      const script = parent
+        .appendChild(document.createElementNS(SVG, 'foreignObject'))
+        .appendChild(document.createElement('script'));
+      setContent(script, data);
+    }
+    document.body.appendChild(document.createElement('style'))
+      .textContent = '<img src=x onerror=alert(1)>';
+
+    const html = document.serialize();
+    html.should.containEql('<script>&lt;!--&lt;script');
+    (await alertFired(html)).should.be.false('alert fired for: ' + html);
+  }
+};
+
+exports.foreignRawContentIsEscapedByEverySerializer = async function () {
+  const document = domino.createDocument('');
+  const svg = document.createElementNS(SVG, 'svg');
+  const style = svg.appendChild(document.createElement('style'));
+  style.textContent = styleCss;
+  const serialized = '<style>' + serializedStyleCss + '</style>';
+
+  style.innerHTML.should.equal(serializedStyleCss);
+  style.outerHTML.should.equal(serialized);
+  svg.outerHTML.should.equal('<svg>' + serialized + '</svg>');
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(svg);
+  fragment.innerHTML.should.equal('<svg>' + serialized + '</svg>');
+  document.body.appendChild(fragment);
+  document.serialize().should.containEql('<svg>' + serialized + '</svg>');
+
+  // Content set with dangerouslySetInnerHTML is escaped as a whole when the
+  // end tag in it would be.
+  const raw = svg.appendChild(document.createElement('style'));
+  raw.dangerouslySetInnerHTML = '</style><img src=x onerror=alert(1)>';
+  const html = document.serialize();
+  html.should.containEql(
+    '<style>&lt;/style>&lt;img src=x onerror=alert(1)></style></svg>');
+  (await alertFired(html)).should.be.false('alert fired for: ' + html);
+};
+
+exports.serializerLookupTablesIgnoreInheritedProperties = function () {
+  const document = domino.createDocument('');
+  for (const element of [
+    document.createElement('constructor'),
+    document.createElement('__proto__'),
+    document.createElementNS('http://www.w3.org/1999/xhtml', 'toString'),
+  ]) {
+    element.textContent = 'kept';
+    document.body.appendChild(element);
+  }
+  document.body.innerHTML.should.equal(
+    '<constructor>kept</constructor><__proto__>kept</__proto__>' +
+    '<toString>kept</toString>');
+};
+
+exports.detachedRawContentUsesSerializedRootContext = function () {
+  for (const [namespace, name] of [
+    [SVG, 'g'],
+    [MATHML, 'mi'],
+    [HTML_ELEMENT, 'svg'],
+    ['http://www.w3.org/1999/xhtml', 'SvG'],
+  ]) {
+    const document = domino.createDocument('');
+    const root = namespace ?
+      document.createElementNS(namespace, name) : document.createElement(name);
+    const style = document.createElement('style');
+    style.textContent = styleCss;
+    root.appendChild(style);
+    root.outerHTML
+      .should.containEql('<style>' + serializedStyleCss + '</style>');
+  }
+};
+
+exports.serializedForeignStylePreservesCssSemantics = async function () {
+  const html = createStyleDocument([[SVG, 'svg'], [SVG, 'g']]).document
+    .serialize();
+  const page = await browser.newPage();
+  page.on('dialog', (dialog) => dialog.dismiss());
+  await page.setContent(html);
+  (await page.$eval('svg style', (element) => element.textContent))
+    .should.equal(styleCss);
+  await page.close();
+};
+
+exports.escapeAngleBracketsInDivAttr = function () {
+  var document = domino.createDocument(
+    `<div>You don't have JS! Click<a href="#" title="Search for </div><script>alert(1)</script> without JS">here</a> to go to the no-js website.</div>`,
+  );
+  document.body.innerHTML.should.equal(
+    `<div>You don't have JS! Click<a href="#" title="Search for &lt;/div&gt;&lt;script&gt;alert(1)&lt;/script&gt; without JS">here</a> to go to the no-js website.</div>`,
+  );
+};
+
+exports.escapeAngleBracketsInNoScriptAttr = function () {
+  var document = domino.createDocument(
+    `<div><noscript>You don't have JS! Click<a href="#" title="Search for </noscript><script>alert(1)</script> without JS">here</a> to go to the no-js website.</noscript></div>`,
+  );
+  document.body.innerHTML.should.equal(
+    `<div><noscript>You don't have JS! Click<a href="#" title="Search for &lt;/noscript&gt;&lt;script&gt;alert(1)&lt;/script&gt; without JS">here</a> to go to the no-js website.</noscript></div>`,
+  );
+};
+
+exports.styleMatchingClosingTagInRawText = function () {
+  const document = domino.createDocument('');
+  const style = document.createElement('style');
+  style.textContent = 'abc</style><script>alert(1)</script>';
   document.body.appendChild(style);
 
   // Ensure that HTML entities are properly encoded inside <style>
-  document.body.serialize().should.equal(
-    '<style>abc&lt;/style><script>alert(1)</script></style>'
-  );
+  document.body.serialize().should.equal('<style>abc&lt;/style><script>alert(1)</script></style>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
 };
 
-exports.styleMatchingClosingTagSkipsInsideCommentedContent = function() {
+exports.styleMatchingClosingTagSkipsInsideCommentedContent = function () {
   const document = domino.createDocument('');
-  const style = document.createElement("style");
-  style.textContent = "abc<!--</style>--><script>alert(1)</script>";
+  const style = document.createElement('style');
+  style.textContent = 'abc<!--</style>--><script>alert(1)</script>';
   document.body.appendChild(style);
 
-  document.body.serialize().should.equal(
-    '<style>abc<!--&lt;/style>--><script>alert(1)</script></style>'
-  );
+  document.body
+    .serialize()
+    .should.equal('<style>abc<!--&lt;/style>--><script>alert(1)</script></style>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
 };
 
-exports.styleMatchingClosingTagAfterClosingComment = function() {
+exports.styleMatchingClosingTagAfterClosingComment = function () {
   const document = domino.createDocument('');
-  const style = document.createElement("style");
-  style.textContent = "abc--></style><script>alert(1)</script>";
+  const style = document.createElement('style');
+  style.textContent = 'abc--></style><script>alert(1)</script>';
   document.body.appendChild(style);
 
   // Ensure that HTML entities are properly encoded inside <style>
-  document.body.serialize().should.equal(
-    '<style>abc-->&lt;/style><script>alert(1)</script></style>'
-  );
+  document.body
+    .serialize()
+    .should.equal('<style>abc-->&lt;/style><script>alert(1)</script></style>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
 };
 
-exports.styleMatchingClosingTagSkipsUnclosedCommentedContent = function() {
+exports.styleMatchingClosingTagSkipsUnclosedCommentedContent = function () {
   const document = domino.createDocument('');
-  const style = document.createElement("style");
-  style.textContent = "abc<!--</style><script>alert(1)</script>";
+  const style = document.createElement('style');
+  style.textContent = 'abc<!--</style><script>alert(1)</script>';
   document.body.appendChild(style);
 
-  document.body.serialize().should.equal(
-    '<style>abc<!--&lt;/style><script>alert(1)</script></style>'
-  );
+  document.body
+    .serialize()
+    .should.equal('<style>abc<!--&lt;/style><script>alert(1)</script></style>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
 };
 
-exports.scriptMatchingClosingTagInRawText = function() {
+exports.noscriptMatchingClosingTagInRawText = function () {
+  // <noscript> is a raw-text element on serialization and its text data
+  // must have any `</noscript` closing-tag prefix escaped, otherwise an
+  // attacker-controlled text payload can break out and inject a live
+  // <script> sibling in the receiving browser.
   const document = domino.createDocument('');
-  const script = document.createElement("script");
-  script.textContent = "abc</script><script>alert(1)</script>";
+  const noscript = document.createElement('noscript');
+  noscript.textContent = 'abc</noscript><script>alert(1)</script>';
+  document.body.appendChild(noscript);
+
+  document.body
+    .serialize()
+    .should.equal('<noscript>abc&lt;/noscript&gt;&lt;script&gt;alert(1)&lt;/script&gt;</noscript>');
+
+  const html = document.serialize();
+  return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
+};
+
+exports.iframeMatchingClosingTagWithAstralPrefix = function () {
+  // Astral characters (e.g. emoji) before a `</iframe>` inside iframe text
+  // content must still trigger the closing-tag escape, otherwise the
+  // payload breaks out and a sibling <script> executes in the browser.
+  const document = domino.createDocument('<!doctype html><html><body><iframe></iframe></body></html>');
+  const iframe = document.getElementsByTagName('iframe')[0];
+  iframe.textContent =
+    '\uD83D\uDE00'.repeat(20) +
+    "</iframe><script>/*AAAAAAAAAAAAAAAAAAAAAAAAAAAA*/alert(1)</script>";
+
+  const html = document.serialize();
+  html.should.not.match(/<\/iframe><script>/);
+  return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
+};
+
+exports.iframeAncestorClosingTagEscaped = function () {
+  const document = domino.createDocument('');
+  const section = document.createElement('section');
+  const iframe = document.createElement('iframe');
+  iframe.textContent = '</section><script>alert("iframe_ancestor_close")//</script><section>';
+  section.appendChild(iframe);
+  document.body.appendChild(section);
+
+  document.body
+    .serialize()
+    .should.equal(
+      '<section><iframe>&lt;/section&gt;&lt;script&gt;alert("iframe_ancestor_close")//&lt;/script&gt;&lt;section&gt;</iframe></section>',
+    );
+
+  const reparsed = domino.createDocument('<body>' + iframe.serialize() + '</body>').body.innerHTML;
+  reparsed.should.not.containEql('<script>');
+  return alertFired(reparsed).should.eventually.be.false('alert fired after normal HTML reparse for: ' + reparsed);
+};
+
+exports.noscriptAncestorClosingTagEscaped = function () {
+  const document = domino.createDocument('');
+  const div = document.createElement('div');
+  const noscript = document.createElement('noscript');
+  noscript.textContent = '</div><script>alert("noscript_ancestor_close")//</script><div>';
+  div.appendChild(noscript);
+  document.body.appendChild(div);
+
+  document.body
+    .serialize()
+    .should.equal(
+      '<div><noscript>&lt;/div&gt;&lt;script&gt;alert("noscript_ancestor_close")//&lt;/script&gt;&lt;div&gt;</noscript></div>',
+    );
+
+  const reparsed = domino.createDocument('<body>' + noscript.serialize() + '</body>').body.innerHTML;
+  reparsed.should.not.containEql('<script>');
+  return alertFired(reparsed).should.eventually.be.false('alert fired after normal HTML reparse for: ' + reparsed);
+};
+
+exports.fallbackRawTextPreservesCommentSyntax = function () {
+  const document = domino.createDocument('');
+  const noscript = document.createElement('noscript');
+  const iframe = document.createElement('iframe');
+  const uppercaseNoscript = document.createElementNS('http://www.w3.org/1999/xhtml', 'NOSCRIPT');
+
+  noscript.textContent = '<!-- fallback comment -->';
+  iframe.textContent = '<!-- fallback comment -->';
+  uppercaseNoscript.textContent = '<!-- fallback comment -->';
+  document.body.appendChild(noscript);
+  document.body.appendChild(iframe);
+  document.body.appendChild(uppercaseNoscript);
+
+  document.body
+    .serialize()
+    .should.equal(
+      '<noscript><!-- fallback comment --></noscript><iframe><!-- fallback comment --></iframe><NOSCRIPT><!-- fallback comment --></NOSCRIPT>',
+    );
+};
+
+exports.fallbackRawTextPreservesCommentNodes = function () {
+  const document = domino.createDocument('');
+  const noscript = document.createElement('noscript');
+  noscript.appendChild(document.createComment('<noscript></noscript>'));
+  document.body.appendChild(noscript);
+
+  document.body
+    .serialize()
+    .should.equal('<noscript><!--<noscript>&lt;/noscript>--></noscript>');
+};
+
+exports.fallbackRawTextEscapesMarkupAfterComment = function () {
+  const document = domino.createDocument('');
+  const noscript = document.createElement('noscript');
+  noscript.textContent = '<!-- fallback comment --><script>alert("comment_suffix")//</script>';
+  document.body.appendChild(noscript);
+
+  document.body
+    .serialize()
+    .should.equal(
+      '<noscript><!-- fallback comment -->&lt;script&gt;alert("comment_suffix")//&lt;/script&gt;</noscript>',
+    );
+
+  const reparsedDocument = domino.createDocument('<body>' + noscript.serialize() + '</body>');
+  reparsedDocument.getElementsByTagName('script').length.should.equal(0);
+
+  const html = reparsedDocument.serialize();
+  return alertFired(html).should.eventually.be.false('alert fired after normal HTML reparse for: ' + html);
+};
+
+exports.fallbackRawTextEscapesMarkupAfterAbruptCommentClose = async function () {
+  const cases = [
+    {
+      tagName: 'iframe',
+      payload: '<!--><script>alert("iframe_abrupt_comment")//</script>',
+      expected:
+        '<iframe><!-->&lt;script&gt;alert("iframe_abrupt_comment")//&lt;/script&gt;</iframe>',
+    },
+    {
+      tagName: 'noscript',
+      payload: '<!---><script>alert("noscript_abrupt_comment")//</script>',
+      expected:
+        '<noscript><!--->&lt;script&gt;alert("noscript_abrupt_comment")//&lt;/script&gt;</noscript>',
+    },
+    {
+      tagName: 'iframe',
+      payload: '<!--></section><script>alert("iframe_abrupt_ancestor")//</script><section>',
+      expected:
+        '<iframe><!-->&lt;/section&gt;&lt;script&gt;alert("iframe_abrupt_ancestor")//&lt;/script&gt;&lt;section&gt;</iframe>',
+    },
+    {
+      tagName: 'noscript',
+      payload: '<!---></div><script>alert("noscript_abrupt_ancestor")//</script><div>',
+      expected:
+        '<noscript><!--->&lt;/div&gt;&lt;script&gt;alert("noscript_abrupt_ancestor")//&lt;/script&gt;&lt;div&gt;</noscript>',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const document = domino.createDocument('');
+    const element = document.createElement(testCase.tagName);
+    element.textContent = testCase.payload;
+    document.body.appendChild(element);
+
+    const html = document.body.serialize();
+    html.should.equal(testCase.expected);
+    html.should.not.containEql('<script>');
+
+    const reparsed = domino.createDocument('<body>' + html + '</body>').body.innerHTML;
+    reparsed.should.not.containEql('<script>');
+    const alerted = await alertFired(reparsed);
+    alerted.should.equal(false, 'alert fired after normal HTML reparse for: ' + reparsed);
+  }
+};
+
+exports.fallbackRawTextEscapesDangerousCurrentCloseInsideComment = function () {
+  const document = domino.createDocument('');
+  const noscript = document.createElement('noscript');
+  noscript.textContent = '<!--</noscript><script>alert("comment_breakout")//</script>-->';
+  document.body.appendChild(noscript);
+
+  const html = document.body.serialize();
+  html.should.equal(
+    '<noscript><!--&lt;/noscript><script>alert("comment_breakout")//</script>--></noscript>',
+  );
+
+  return alertFired(document.serialize()).should.eventually.be.false('alert fired for: ' + html);
+};
+
+exports.fallbackRawTextEscapesUppercaseCurrentCloseInsideComment = function () {
+  const document = domino.createDocument('');
+  const noscript = document.createElementNS('http://www.w3.org/1999/xhtml', 'NOSCRIPT');
+  noscript.textContent = '<!--</NOSCRIPT><script>alert("uppercase_comment_breakout")//</script>-->';
+  document.body.appendChild(noscript);
+
+  const html = document.body.serialize();
+  html.should.equal(
+    '<NOSCRIPT><!--&lt;/NOSCRIPT><script>alert("uppercase_comment_breakout")//</script>--></NOSCRIPT>',
+  );
+
+  return alertFired(document.serialize()).should.eventually.be.false('alert fired for: ' + html);
+};
+
+exports.fallbackRawTextEscapesNonAncestorClosingTag = function () {
+  const document = domino.createDocument('');
+  const main = document.createElement('main');
+  const noscript = document.createElement('noscript');
+  const iframe = document.createElement('iframe');
+  const payload = '</noscript><script>alert("noscript_iframe")//</script><noscript>';
+
+  noscript.textContent = payload;
+  iframe.textContent = payload;
+  main.appendChild(noscript);
+  main.appendChild(iframe);
+  document.body.appendChild(main);
+
+  const html = document.body.serialize();
+  html.should.not.containEql('</noscript><script>');
+  html.should.not.containEql('</script><noscript>');
+  html.should.not.containEql('<script>');
+  html.should.containEql(
+    '<iframe>&lt;/noscript&gt;&lt;script&gt;alert("noscript_iframe")//&lt;/script&gt;&lt;noscript&gt;</iframe>',
+  );
+
+  const reparsed = domino.createDocument('<body>' + iframe.serialize() + '</body>').body.innerHTML;
+  reparsed.should.not.containEql('<script>');
+  return alertFired(reparsed).should.eventually.be.false('alert fired after normal HTML reparse for: ' + reparsed);
+};
+
+exports.scriptMatchingClosingTagInRawText = function () {
+  const document = domino.createDocument('');
+  const script = document.createElement('script');
+  script.textContent = 'abc</script><script>alert(1)</script>';
   document.body.appendChild(script);
 
   // Ensure that HTML entities are properly encoded inside <script>
   // Note: the `</script>` is encoded in both places.
-  document.body.serialize().should.equal(
-    '<script>abc&lt;/script><script>alert(1)&lt;/script></script>'
-  );
+  document.body
+    .serialize()
+    .should.equal('<script>abc&lt;/script><script>alert(1)&lt;/script></script>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
 };
 
-exports.oneRawTextTagInsideAnotherOne = function() {
+exports.oneRawTextTagInsideAnotherOne = function () {
   const document = domino.createDocument('');
-  const xmp = document.createElement("xmp");
-  const style = document.createElement("style");
-  xmp.textContent = "</style><script>alert(1)</script>";
+  const xmp = document.createElement('xmp');
+  const style = document.createElement('style');
+  xmp.textContent = '</style><script>alert(1)</script>';
   style.appendChild(xmp);
   document.body.appendChild(style);
 
-  document.body.serialize().should.equal(
-    '<style><xmp>&lt;/style><script>alert(1)</script></xmp></style>'
-  );
+  document.body
+    .serialize()
+    .should.equal('<style><xmp>&lt;/style><script>alert(1)</script></xmp></style>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.xssInAttributeInsideRawTextTag = function() {
+exports.xssInAttributeInsideRawTextTag = function () {
   const document = domino.createDocument('');
-  const xmp = document.createElement("xmp");
-  const div = document.createElement("div");
-  div.title = "</xmp><script>alert(1)</script>";
+  const xmp = document.createElement('xmp');
+  const div = document.createElement('div');
+  div.title = '</xmp><script>alert(1)</script>';
   xmp.appendChild(div);
   document.body.appendChild(xmp);
 
-  document.body.serialize().should.equal(
-    '<xmp><div title="&lt;/xmp&gt;&lt;script&gt;alert(1)&lt;/script&gt;"></div></xmp>'
-  );
+  document.body
+    .serialize()
+    .should.equal(
+      '<xmp><div title="&lt;/xmp&gt;&lt;script&gt;alert(1)&lt;/script&gt;"></div></xmp>',
+    );
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.commentNodeInsideRawTextTag = function() {
+exports.commentNodeInsideRawTextTag = function () {
   const document = domino.createDocument('');
-  const xmp = document.createElement("xmp");
+  const xmp = document.createElement('xmp');
   const comment = document.createComment('</xmp><script>alert(1)</script>');
   xmp.appendChild(comment);
   document.body.appendChild(xmp);
 
-  document.body.serialize().should.equal(
-    '<xmp><!--&lt;/xmp><script>alert(1)</script>--></xmp>'
-  );
+  document.body.serialize().should.equal('<xmp><!--&lt;/xmp><script>alert(1)</script>--></xmp>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.alternativeEndTagForRawTextTag = function() {
+exports.alternativeEndTagForRawTextTag = function () {
   const document = domino.createDocument('');
-  const style = document.createElement("style");
-  style.textContent = "</style  /foobar><script>alert(1)</script>";
+  const style = document.createElement('style');
+  style.textContent = '</style  /foobar><script>alert(1)</script>';
   document.body.appendChild(style);
 
-  document.body.serialize().should.equal(
-    '<style>&lt;/style  /foobar><script>alert(1)</script></style>'
-  );
+  document.body
+    .serialize()
+    .should.equal('<style>&lt;/style  /foobar><script>alert(1)</script></style>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.badCommentNode = function() {
+exports.badCommentNode = function () {
   const document = domino.createDocument('');
   const comment = document.createComment('--><script>alert(1)</script>');
   document.body.appendChild(comment);
 
-  document.body.serialize().should.equal(
-    '<!----&gt;<script>alert(1)</script>-->'
-  );
+  document.body.serialize().should.equal('<!----&gt;<script>alert(1)</script>-->');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.anotherBadCommentNode = function() {
+exports.anotherBadCommentNode = function () {
   const document = domino.createDocument('');
   const comment = document.createComment('--!><script>alert(1)</script>');
   document.body.appendChild(comment);
 
-  document.body.serialize().should.equal(
-    '<!----!&gt;<script>alert(1)</script>-->'
-  );
+  document.body.serialize().should.equal('<!----!&gt;<script>alert(1)</script>-->');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.badProcessingInstruction = function() {
+exports.badProcessingInstruction = function () {
   const document = domino.createDocument('');
-  const pi = document.createProcessingInstruction("bad", "><script>alert(1)</script>");
+  const pi = document.createProcessingInstruction('bad', '><script>alert(1)</script>');
   document.body.appendChild(pi);
 
-  document.body.serialize().should.equal(
-    '<?bad &gt;<script&gt;alert(1)</script&gt;?>'
-  );
+  document.body.serialize().should.equal('<?bad &gt;<script&gt;alert(1)</script&gt;?>');
 
   const html = document.serialize();
   return alertFired(html).should.eventually.be.false('alert fired for: ' + html);
-}
+};
 
-exports.verifyEscapeMatchingClosingTag = function() {
+exports.verifyEscapeMatchingClosingTag = function () {
   const cases = [
     ['', 'style', ''], // no artifacts while processing an empty string
     ['abc', 'script', 'abc'], // no artifacts while processing a string without closing tags
@@ -313,22 +930,50 @@ exports.verifyEscapeMatchingClosingTag = function() {
     ['"</xmp>"', 'xmp', '"&lt;/xmp>"'],
 
     // Raw content element inside another raw content element.
-    ['<xmp></style><script>alert(1)</script></xmp>', 'style',
-      '<xmp>&lt;/style><script>alert(1)</script></xmp>'],
+    [
+      '<xmp></style><script>alert(1)</script></xmp>',
+      'style',
+      '<xmp>&lt;/style><script>alert(1)</script></xmp>',
+    ],
 
-    ['abc</script><script>alert(1)&lt;/script>', 'script',
-      'abc&lt;/script><script>alert(1)&lt;/script>'],
+    [
+      'abc</script><script>alert(1)&lt;/script>',
+      'script',
+      'abc&lt;/script><script>alert(1)&lt;/script>',
+    ],
 
     // No changes to the content in case there are no matching closing tags.
-    ['<xmp></style><script>alert(1)</script></xmp>', 'iframe',
-      '<xmp></style><script>alert(1)</script></xmp>'],
+    [
+      '<xmp></style><script>alert(1)</script></xmp>',
+      'iframe',
+      '<xmp></style><script>alert(1)</script></xmp>',
+    ],
+
+    // Astral (non-BMP) characters before the closing tag must not shift
+    // the position of the escape: regex `match.index` is a UTF-16 code-unit
+    // offset while a code-point array would be off by one per astral char.
+    [
+      '\uD83D\uDE00'.repeat(20) + '</iframe><script>alert(1)</script>',
+      'iframe',
+      '\uD83D\uDE00'.repeat(20) + '&lt;/iframe><script>alert(1)</script>',
+    ],
+    [
+      '\uD83D\uDE00</style><script>alert(1)</script>',
+      'style',
+      '\uD83D\uDE00&lt;/style><script>alert(1)</script>',
+    ],
+    [
+      '</NOSCRIPT><script>alert(1)</script>',
+      'NOSCRIPT',
+      '&lt;/NOSCRIPT><script>alert(1)</script>',
+    ],
   ];
   for (const [rawContent, parentTag, expected] of cases) {
     NodeUtils.ɵescapeMatchingClosingTag(rawContent, parentTag).should.equal(expected);
   }
-}
+};
 
-exports.verifyEscapeClosingCommentTag = function() {
+exports.verifyEscapeClosingCommentTag = function () {
   const cases = [
     ['', ''], // no artifacts while processing an empty string
     ['abc', 'abc'], // no artifacts while processing a string without closing tags
@@ -339,13 +984,27 @@ exports.verifyEscapeClosingCommentTag = function() {
     ['<!--a--!> <!--b--!>', '<!--a--!&gt; <!--b--!&gt;'],
     ['<!--a--> <!--b-->', '<!--a--&gt; <!--b--&gt;'],
     ['<!--a--&lt; <!--b--&lt;', '<!--a--&lt; <!--b--&lt;'],
+
+    // A leading `>` or `->` abruptly closes an empty comment.
+    ['>', '&gt;'],
+    ['->', '-&gt;'],
+    ['><script>alert(1)</script>', '&gt;<script>alert(1)</script>'],
+    ['-><script>alert(1)</script>', '-&gt;<script>alert(1)</script>'],
+    ['->a-->b', '-&gt;a--&gt;b'],
+    ['--->', '---&gt;'],
+
+    // A `>` that does not start the content does not close the comment.
+    ['a>', 'a>'],
+    ['-a>', '-a>'],
+    [' >', ' >'],
+    ['a->b', 'a->b'],
   ];
   for (const [rawContent, expected] of cases) {
     NodeUtils.ɵescapeClosingCommentTag(rawContent).should.equal(expected);
   }
-}
+};
 
-exports.verifyEscapeProcessingInstructionContent = function() {
+exports.verifyEscapeProcessingInstructionContent = function () {
   const cases = [
     ['', ''], // no artifacts while processing an empty string
     ['abc', 'abc'], // no artifacts while processing a string without `>` chars
@@ -358,4 +1017,625 @@ exports.verifyEscapeProcessingInstructionContent = function() {
   for (const [rawContent, expected] of cases) {
     NodeUtils.ɵescapeProcessingInstructionContent(rawContent).should.equal(expected);
   }
-}
+};
+
+exports.fallbackRawTextCommentNodeEscapesAncestorClosingTag = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+
+  for (const tag of fallbackTags) {
+    // Comment node directly inside fallback raw-content element
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      el.appendChild(comment);
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(`<${tag}><!--&lt;/${tag}><img src=x onerror=alert(1)>--></${tag}>`);
+
+      const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(false, `alert fired after normal HTML reparse for comment in <${tag}>: ` + reparsed);
+    }
+
+    // Comment node inside a child element (descendant) of fallback raw-content element
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      const div = document.createElement('div');
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      div.appendChild(comment);
+      el.appendChild(div);
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(`<${tag}><div><!--&lt;/${tag}><img src=x onerror=alert(1)>--></div></${tag}>`);
+
+      const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for descendant comment in <${tag}>: ` + reparsed,
+      );
+    }
+
+    // Regular comments without closing tags are unchanged
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      const comment = document.createComment(' normal comment ');
+      el.appendChild(comment);
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(`<${tag}><!-- normal comment --></${tag}>`);
+    }
+  }
+};
+
+exports.fallbackRawTextNestedRawTextElementsEscapeAncestorClosingTag = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+  const rawTextTags = ['xmp', 'style', 'script', 'plaintext'];
+
+  for (const fallbackTag of fallbackTags) {
+    for (const rawTextTag of rawTextTags) {
+      // Direct child non-fallback raw-text element inside fallback raw-content element
+      {
+        const document = domino.createDocument('');
+        const fallbackEl = document.createElement(fallbackTag);
+        const rawEl = document.createElement(rawTextTag);
+        rawEl.textContent = `</${fallbackTag}><img src=x onerror=alert(1)>`;
+        fallbackEl.appendChild(rawEl);
+        document.body.appendChild(fallbackEl);
+
+        const serialized = document.body.serialize();
+        serialized.should.equal(
+          `<${fallbackTag}><${rawTextTag}>&lt;/${fallbackTag}><img src=x onerror=alert(1)></${rawTextTag}></${fallbackTag}>`,
+        );
+
+        const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+        const alerted = await alertFired(reparsed);
+        alerted.should.equal(
+          false,
+          `alert fired after normal HTML reparse for <${rawTextTag}> inside <${fallbackTag}>: ` + reparsed,
+        );
+      }
+
+      // Descendant non-fallback raw-text element inside a child element of fallback raw-content element
+      {
+        const document = domino.createDocument('');
+        const fallbackEl = document.createElement(fallbackTag);
+        const div = document.createElement('div');
+        const rawEl = document.createElement(rawTextTag);
+        rawEl.textContent = `</${fallbackTag}><img src=x onerror=alert(1)>`;
+        div.appendChild(rawEl);
+        fallbackEl.appendChild(div);
+        document.body.appendChild(fallbackEl);
+
+        const serialized = document.body.serialize();
+        serialized.should.equal(
+          `<${fallbackTag}><div><${rawTextTag}>&lt;/${fallbackTag}><img src=x onerror=alert(1)></${rawTextTag}></div></${fallbackTag}>`,
+        );
+
+        const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+        const alerted = await alertFired(reparsed);
+        alerted.should.equal(
+          false,
+          `alert fired after normal HTML reparse for <${rawTextTag}> inside div in <${fallbackTag}>: ` + reparsed,
+        );
+      }
+    }
+  }
+};
+
+exports.fallbackRawTextTextNodeEscapesAncestorClosingTag = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+
+  for (const tag of fallbackTags) {
+    // Text node directly inside fallback raw-content element
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      el.textContent = `</${tag}><img src=x onerror=alert(1)>`;
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(`<${tag}>&lt;/${tag}&gt;&lt;img src=x onerror=alert(1)&gt;</${tag}>`);
+
+      const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+      reparsed.should.not.containEql('<img');
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(false, `alert fired after normal HTML reparse for text in <${tag}>: ` + reparsed);
+    }
+
+    // Text node inside a child element (descendant) of fallback raw-content element
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      const div = document.createElement('div');
+      div.textContent = `</${tag}><img src=x onerror=alert(1)>`;
+      el.appendChild(div);
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(`<${tag}><div>&lt;/${tag}&gt;&lt;img src=x onerror=alert(1)&gt;</div></${tag}>`);
+
+      const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+      reparsed.should.not.containEql('<img');
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for descendant text in <${tag}>: ` + reparsed,
+      );
+    }
+  }
+};
+
+exports.fallbackRawTextForeignContentEscapesAncestorClosingTag = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+
+  for (const tag of fallbackTags) {
+    // noscript/iframe/noembed/noframes > svg > foreignObject > xmp
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      const foreignObject = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+      const xmp = document.createElement('xmp');
+      xmp.textContent = `</${tag}><img src=x onerror=alert(1)>`;
+      foreignObject.appendChild(xmp);
+      svg.appendChild(foreignObject);
+      fallbackEl.appendChild(svg);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><svg><foreignObject><xmp>&lt;/${tag}&gt;&lt;img src=x onerror=alert(1)&gt;</xmp></foreignObject></svg></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for SVG foreignObject xmp in <${tag}>: ` + reparsed,
+      );
+    }
+
+    // noscript/iframe/noembed/noframes > svg > foreignObject > #comment
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      const foreignObject = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      foreignObject.appendChild(comment);
+      svg.appendChild(foreignObject);
+      fallbackEl.appendChild(svg);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><svg><foreignObject><!--&lt;/${tag}><img src=x onerror=alert(1)>--></foreignObject></svg></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for SVG foreignObject comment in <${tag}>: ` + reparsed,
+      );
+    }
+
+    // noscript/iframe/noembed/noframes > math > mtext > xmp
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const math = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'math');
+      const mtext = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mtext');
+      const xmp = document.createElement('xmp');
+      xmp.textContent = `</${tag}><img src=x onerror=alert(1)>`;
+      mtext.appendChild(xmp);
+      math.appendChild(mtext);
+      fallbackEl.appendChild(math);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><math><mtext><xmp>&lt;/${tag}&gt;&lt;img src=x onerror=alert(1)&gt;</xmp></mtext></math></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for MathML mtext xmp in <${tag}>: ` + reparsed,
+      );
+    }
+
+    // noscript/iframe/noembed/noframes > math > mtext > #comment
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const math = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'math');
+      const mtext = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mtext');
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      mtext.appendChild(comment);
+      math.appendChild(mtext);
+      fallbackEl.appendChild(math);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><math><mtext><!--&lt;/${tag}><img src=x onerror=alert(1)>--></mtext></math></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for MathML mtext comment in <${tag}>: ` + reparsed,
+      );
+    }
+  }
+};
+
+exports.fallbackRawTextTemplateContentEscapesAncestorClosingTag = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+
+  for (const tag of fallbackTags) {
+    // noscript/iframe/noembed/noframes > template > xmp
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const template = document.createElement('template');
+      const xmp = document.createElement('xmp');
+      xmp.textContent = `</${tag}><img src=x onerror=alert(1)>`;
+      template.content.appendChild(xmp);
+      fallbackEl.appendChild(template);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><template><xmp>&lt;/${tag}><img src=x onerror=alert(1)></xmp></template></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for template xmp in <${tag}>: ` + reparsed,
+      );
+    }
+
+    // noscript/iframe/noembed/noframes > template > #comment
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const template = document.createElement('template');
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      template.content.appendChild(comment);
+      fallbackEl.appendChild(template);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><template><!--&lt;/${tag}><img src=x onerror=alert(1)>--></template></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for template comment in <${tag}>: ` + reparsed,
+      );
+    }
+  }
+};
+
+exports.fallbackRawTextProcessingInstructionEscapesAncestorClosingTag = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+
+  for (const tag of fallbackTags) {
+    // noscript/iframe/noembed/noframes > ProcessingInstruction
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      fallbackEl.appendChild(document.createProcessingInstruction('x', `</${tag}><img src=x onerror=alert(1)>`));
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><?x &lt;/${tag}&gt;<img src=x onerror=alert(1)&gt;?></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for PI in <${tag}>: ` + reparsed,
+      );
+    }
+
+    // noscript/iframe/noembed/noframes > template > ProcessingInstruction
+    {
+      const document = domino.createDocument('');
+      const fallbackEl = document.createElement(tag);
+      const template = document.createElement('template');
+      template.content.appendChild(document.createProcessingInstruction('x', `</${tag}><img src=x onerror=alert(1)>`));
+      fallbackEl.appendChild(template);
+      document.body.appendChild(fallbackEl);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><template><?x &lt;/${tag}&gt;<img src=x onerror=alert(1)&gt;?></template></${tag}>`,
+      );
+
+      const reparsedDoc = domino.createDocument('<body>' + serialized + '</body>');
+      reparsedDoc.getElementsByTagName('img').length.should.equal(0);
+
+      const reparsed = reparsedDoc.body.innerHTML;
+      reparsed.should.not.containEql(`</${tag}><img`);
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(
+        false,
+        `alert fired after normal HTML reparse for template PI in <${tag}>: ` + reparsed,
+      );
+    }
+  }
+};
+
+exports.fallbackRawTextProcessingInstructionUsesSerializedAncestorName = async function () {
+  const cases = [
+    {
+      label: 'SVG noembed',
+      namespace: 'http://www.w3.org/2000/svg',
+      qualifiedName: 'noembed',
+      serializedName: 'noembed',
+    },
+    {
+      label: 'MathML noembed',
+      namespace: 'http://www.w3.org/1998/Math/MathML',
+      qualifiedName: 'noembed',
+      serializedName: 'noembed',
+    },
+    {
+      label: 'SVG iframe',
+      namespace: 'http://www.w3.org/2000/svg',
+      qualifiedName: 'iframe',
+      serializedName: 'iframe',
+    },
+    {
+      label: 'qualified HTML iframe',
+      namespace: 'http://www.w3.org/1999/xhtml',
+      qualifiedName: 'x:iframe',
+      serializedName: 'iframe',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const document = domino.createDocument('');
+    const fallbackEl = document.createElementNS(
+      testCase.namespace,
+      testCase.qualifiedName,
+    );
+
+    fallbackEl.appendChild(
+      document.createProcessingInstruction(
+        'x',
+        `</${testCase.serializedName} `,
+      ),
+    );
+
+    const img = document.createElement('img');
+    img.setAttribute('src', 'x');
+    img.setAttribute('onerror', 'alert(1)');
+    fallbackEl.appendChild(img);
+
+    document.body.appendChild(fallbackEl);
+
+    const serialized = document.body.serialize();
+
+    serialized.should.containEql(
+      `<?x &lt;/${testCase.serializedName} ?>`,
+      `${testCase.label}: matching fallback closing tag was not escaped: ${serialized}`,
+    );
+
+    const alerted = await alertFired(serialized);
+    alerted.should.equal(
+      false,
+      `alert fired for PI under ${testCase.label}: ${serialized}`,
+    );
+  }
+};
+
+exports.commentNodeEscapesAbruptClosingComment = async function () {
+  // A comment content that starts with `>` or `->` is closed by the parser
+  // right away (the "abrupt-closing-of-empty-comment" parse error), so the rest
+  // of the content is parsed as live markup. An inert `Comment` node would
+  // therefore turn into an XSS vector once an SSR response is parsed by the
+  // browser, unless the leading `>` is escaped.
+  const cases = [
+    {
+      data: '><img src=x onerror="alert(\'abrupt_comment\')">',
+      expected: '<!--&gt;<img src=x onerror="alert(\'abrupt_comment\')">-->',
+    },
+    {
+      data: '-><img src=x onerror="alert(\'abrupt_comment_dash\')">',
+      expected: '<!---&gt;<img src=x onerror="alert(\'abrupt_comment_dash\')">-->',
+    },
+    {
+      data: '></div><script>alert("abrupt_comment_markup")//</script>',
+      expected: '<!--&gt;</div><script>alert("abrupt_comment_markup")//</script>-->',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const document = domino.createDocument('');
+    document.body.appendChild(document.createComment(testCase.data));
+
+    const serialized = document.body.serialize();
+    serialized.should.equal(testCase.expected);
+
+    // The comment stays a single, inert comment node across the round trip.
+    const reparsedDocument = domino.createDocument('<body>' + serialized + '</body>');
+    reparsedDocument.getElementsByTagName('img').length.should.equal(0);
+    reparsedDocument.getElementsByTagName('script').length.should.equal(0);
+    reparsedDocument.body.childNodes.length.should.equal(1);
+    reparsedDocument.body.childNodes[0].nodeType.should.equal(8 /* COMMENT_NODE */);
+
+    const html = document.serialize();
+    const alerted = await alertFired(html);
+    alerted.should.equal(false, 'alert fired for: ' + html);
+  }
+};
+
+exports.commentNodePreservesNonClosingAngleBrackets = function () {
+  // Only a `>` that starts the content closes the comment, everything else
+  // must be left untouched to keep the serialized comment readable.
+  const document = domino.createDocument('');
+  document.body.appendChild(document.createComment(' a > b -> c '));
+
+  document.body.serialize().should.equal('<!-- a > b -> c -->');
+};
+
+exports.fallbackRawTextCommentNodeEscapesAbruptClosingComment = async function () {
+  const fallbackTags = ['noscript', 'iframe', 'noembed', 'noframes'];
+
+  for (const tag of fallbackTags) {
+    // An abrupt comment close combined with an ancestor closing tag has to
+    // escape both, otherwise the payload breaks out of the comment and out of
+    // the fallback raw-content element.
+    const document = domino.createDocument('');
+    const el = document.createElement(tag);
+    el.appendChild(document.createComment(`></${tag}><img src=x onerror=alert(1)>`));
+    document.body.appendChild(el);
+
+    const serialized = document.body.serialize();
+    serialized.should.equal(`<${tag}><!--&gt;&lt;/${tag}><img src=x onerror=alert(1)>--></${tag}>`);
+
+    const reparsedDocument = domino.createDocument('<body>' + serialized + '</body>');
+    reparsedDocument.getElementsByTagName('img').length.should.equal(0);
+
+    const reparsed = reparsedDocument.body.innerHTML;
+    const alerted = await alertFired(reparsed);
+    alerted.should.equal(
+      false,
+      `alert fired after normal HTML reparse for abrupt comment in <${tag}>: ` + reparsed,
+    );
+  }
+};
+
+// HTML's *escapable raw text* elements (RCDATA): <textarea> and <title>. Their
+// text content is escaped for character references, but the element is still
+// terminated only by its own closing tag -- so anything we emit verbatim
+// underneath one of them must have that closing tag escaped, exactly as for the
+// fallback raw-content elements above.
+exports.escapableRawTextCommentNodeEscapesAncestorClosingTag = async function () {
+  const escapableTags = ['textarea', 'title'];
+
+  for (const tag of escapableTags) {
+    // Comment node directly inside escapable raw-text element
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      el.appendChild(comment);
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(`<${tag}><!--&lt;/${tag}><img src=x onerror=alert(1)>--></${tag}>`);
+
+      const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(false, `alert fired after normal HTML reparse for comment in <${tag}>: ` + reparsed);
+    }
+
+    // Comment node inside a child element (descendant) of escapable raw-text element
+    {
+      const document = domino.createDocument('');
+      const el = document.createElement(tag);
+      const div = document.createElement('div');
+      const comment = document.createComment(`</${tag}><img src=x onerror=alert(1)>`);
+      div.appendChild(comment);
+      el.appendChild(div);
+      document.body.appendChild(el);
+
+      const serialized = document.body.serialize();
+      serialized.should.equal(
+        `<${tag}><div><!--&lt;/${tag}><img src=x onerror=alert(1)>--></div></${tag}>`);
+
+      const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+      const alerted = await alertFired(reparsed);
+      alerted.should.equal(false, `alert fired after normal HTML reparse for descendant comment in <${tag}>: ` + reparsed);
+    }
+  }
+};
+
+exports.escapableRawTextProcessingInstructionEscapesAncestorClosingTag = async function () {
+  const escapableTags = ['textarea', 'title'];
+
+  for (const tag of escapableTags) {
+    const document = domino.createDocument('');
+    const el = document.createElement(tag);
+    const pi = document.createProcessingInstruction('x', `</${tag}><img src=x onerror=alert(1)>`);
+    el.appendChild(pi);
+    document.body.appendChild(el);
+
+    const serialized = document.body.serialize();
+    serialized.should.containEql(`&lt;/${tag}`);
+    serialized.should.not.containEql(`</${tag}><img`);
+
+    const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+    const alerted = await alertFired(reparsed);
+    alerted.should.equal(false, `alert fired after normal HTML reparse for PI in <${tag}>: ` + reparsed);
+  }
+};
+
+exports.escapableRawTextNestedRawTextElementsEscapeAncestorClosingTag = async function () {
+  const escapableTags = ['textarea', 'title'];
+
+  for (const tag of escapableTags) {
+    const document = domino.createDocument('');
+    const el = document.createElement(tag);
+    const style = document.createElement('style');
+    style.appendChild(document.createTextNode(`</${tag}><img src=x onerror=alert(1)>`));
+    el.appendChild(style);
+    document.body.appendChild(el);
+
+    const serialized = document.body.serialize();
+    serialized.should.not.containEql(`</${tag}><img`);
+
+    const reparsed = domino.createDocument('<body>' + serialized + '</body>').body.innerHTML;
+    const alerted = await alertFired(reparsed);
+    alerted.should.equal(false, `alert fired after normal HTML reparse for nested <style> in <${tag}>: ` + reparsed);
+  }
+};
