@@ -1,4 +1,4 @@
-# @mixmark-io/domino 2.3.0 (not yet released)
+# @mixmark-io/domino 2.3.0 (6 Dec 2026)
 * Merged upstream angular/domino up to da2ec44. This brings fixes for
   escaping in serialization, parser performance (including memory
   exhaustion with bare attributes on formatting elements, and deeply
