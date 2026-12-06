@@ -1,6 +1,6 @@
 {
   "name": "@mixmark-io/domino",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "license": "(BSD-2-Clause AND MIT)",
   "author": "Felix Gnass <fgnass@gmail.com>",
   "description": "Server-side DOM implementation based on Mozilla's dom.js",
